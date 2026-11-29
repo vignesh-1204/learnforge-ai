@@ -1,0 +1,70 @@
+# LearnForge AI — Independent Verification & Security Report
+
+**Date:** 2026-11-29  
+**Verification Basis:** Executed commands and tool outputs observed on final workspace state after all application edits (`task-838`).
+
+---
+
+## 1. Automated Gate Results
+
+| Gate | Command | Result | Exact Observed Output |
+| :--- | :--- | :---: | :--- |
+| **TypeScript Strict Check** | `npm run typecheck` (`tsc --noEmit`) | PASS | Exit code `0` (0 diagnostics) |
+| **ESLint 9 / Next 16 / React 19** | `npm run lint` (`eslint .`) | PASS | Exit code `0` |
+| **Unit & Integration Suite** | `npm test` (`vitest run`) | PASS | `6 passed (6)` files, `16 passed (16)` tests in `40.05s` |
+| **Production Build** | `npm run build` (`next build`) | PASS | `52/52` App Router static + dynamic routes compiled cleanly |
+| **Desktop & Mobile E2E Suite** | `npm run test:e2e` (`playwright test`) | PASS | `2 passed (1.9m)` — `[desktop-chrome]` (`48.8s`) & `[mobile-chrome]` (`30.7s`) |
+
+---
+
+## 2. Vitest Coverage Breakdown (`6/6 files, 16/16 tests`)
+
+1. `tests/unit/security.test.ts` (`4/4` tests):
+   - Salted `scrypt` password hashing & `timingSafeEqual` verification.
+   - AES-256-GCM BYOK encryption with user/provider Additional Authenticated Data (`userId:provider`).
+   - SSRF validator blocking loopback/private/link-local/metadata IPs (`127.0.0.1`, `169.254.169.254`, `10.x.x.x`).
+   - File MIME + magic-byte validation and 100 MB ceiling enforcement.
+2. `tests/unit/fsrs.test.ts` (`2/2` tests):
+   - Real `ts-fsrs@6.0.1` `DefaultScheduler({ version: 'FSRS-6' })` interval transitions (`Again`, `Hard`, `Good`, `Easy`) and retrievability math.
+3. `tests/unit/rag-and-ingestion.test.ts` (`3/3` tests):
+   - Prompt-injection XML tag neutralization on untrusted source text.
+   - Strict `filterVerifiedCitations` verification against retrieved chunks (rejects fabricated/out-of-scope citation IDs).
+   - BM25 + dense vector Reciprocal Rank Fusion ranking.
+4. `tests/unit/exports.test.ts` (`3/3` tests):
+   - Real WASM `sql.js` Anki `.apkg` archive generation containing valid `collection.anki2` SQLite tables (`notes`, `cards`, `col`).
+   - Markdown / Obsidian YAML frontmatter & wikilinks export.
+   - Pure-JS `pdf-lib` PDF binary generation.
+5. `tests/unit/domain-logic.test.ts` (`3/3` tests):
+   - Transparent weighted Exam Readiness calculation bounded in `[0, 100]`.
+   - Origin CSRF rejection on mismatched mutating origins + LTI launch exemption check.
+   - Sliding-window rate limit enforcement.
+6. `tests/integration/db-and-workflows.test.ts` (`1/1` test, `19915ms`):
+   - Full Drizzle PostgreSQL migration application against `@electric-sql/pglite`.
+   - Programmatic 505-page textbook PDF ingestion processed incrementally in 25-page resumable batches (`> 40` pages, proves no serverless timeout cap).
+   - Citation-locked RAG locating exact Page 488 content for User A while confirming cross-user retrieval returns 0 passages for User B.
+
+---
+
+## 3. Playwright Browser Verification (`desktop-chrome` 1440×900 & `mobile-chrome` 390×844)
+
+Executed against compiled production Next.js server (`npm run start`, `http://127.0.0.1:3000`):
+- **Public Landing (`/`)**: Verified visible primary heading and zero horizontal viewport overflow (`scrollWidth <= clientWidth + 4`).
+- **Authentication & Mobile Drawer (`/signup`, `/dashboard`)**: Registered distinct desktop and mobile users (`Ada Tester`) -> redirected to `/dashboard`; verified mobile dialog drawer open/close and responsive layouts.
+- **Workspace & Ingestion (`/study-sets/[id]`)**: Created a Study Set via dialog -> verified immediate cache/server synchronization -> ingested text/transcript source -> confirmed attached source list and Source Viewer render.
+- **Citation-Locked AI Notes & Reload Persistence**: Generated notes -> reloaded browser -> confirmed persisted notes + clicked `p.1` citation chip -> verified Source Viewer displays Cited Excerpt.
+- **Nova AI Tutor & Tutor Me Slides**: Verified grounded Nova response and interactive Tutor Me multi-slide whiteboard lesson start.
+- **Flashcards & FSRS-6 Persistence (`/flashcards`)**: Created deck, AI-generated source flashcards, submitted `3. Good` FSRS rating, reloaded page, and verified FSRS-6 state and metrics persisted cleanly.
+- **Quizzes (`/quizzes`) & Assignment Grader (`/grader`)**: Generated/submitted quiz, confirmed score & recommendations; built rubric, submitted essay draft, verified non-dismissible **AI-Suggested Evaluation Disclaimer**.
+- **Sandboxed Mini-Apps (`/mini-apps`)**: Built interactive simulator and verified rendered `iframe[sandbox]` strictly equals `"allow-scripts"` (without `allow-same-origin`).
+- **Study Planner & Exam Readiness (`/planner`) & Dashboard Activity (`/dashboard`)**: Created study plan, verified transparent readiness formula display, and verified verified `+XP` activity row on Dashboard.
+- **Cross-User Authorization Isolation**: Registered a second independent user (`Eve Attacker`) in an isolated browser context (`browser.newContext()`) and verified `GET /api/study-sets/<userA_id>` returned HTTP `404`.
+- **Console & HTTP Integrity**: Both desktop and mobile test runs recorded **0 console errors**, **0 uncaught page errors**, and **0 unexpected HTTP 4xx/5xx responses** across User A's entire journey.
+
+---
+
+## 4. Security Audit Findings & Mitigations Verified
+
+- **Security Headers (`next.config.ts`)**: Enforced `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, and strict CSP headers on `/(.*)`.
+- **Mini-App Sandboxing (`src/app/api/apps/route.ts`, `src/components/studio/MiniAppFrame.tsx`)**: Enforced `<iframe sandbox="allow-scripts" referrerPolicy="no-referrer">` without `allow-same-origin`, wrapped mini-app HTML with restrictive CSP metadata (`default-src 'none'; connect-src 'none'; form-action 'none'`), validated resize `postMessage` origin via `event.source`, and refactored demo fallback output from `innerHTML` to safe DOM `textContent` construction.
+- **Secret Hygiene Scan**: Recursive scan across `src/**/*.ts` and `src/**/*.tsx` found zero `allow-same-origin`, `innerHTML`, `eval(`, `new Function`, or literal API key patterns (`sk-...`); `dangerouslySetInnerHTML` occurs strictly for KaTeX math rendering configured with `trust: false`.
+- **Pending Production External Verifications**: Managed PostgreSQL (`DATABASE_URL`), Vercel Blob (`BLOB_READ_WRITE_TOKEN`), interactive `vercel-plugin` deployment + post-deploy smoke test, and live Canvas/LTI tenant credentials await user authorization/provisioning as documented in `docs/KNOWN_LIMITATIONS.md`.

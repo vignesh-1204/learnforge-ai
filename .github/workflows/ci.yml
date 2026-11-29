@@ -1,0 +1,39 @@
+name: LearnForge AI CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: ESLint verification
+        run: npm run lint
+
+      - name: Unit & Integration tests (Vitest)
+        run: npm test
+
+      - name: Production build check
+        env:
+          AUTH_SECRET: ci-build-secret-0123456789abcdef0123456789abcdef
+          BYOK_ENCRYPTION_KEY: ci-byok-secret-0123456789abcdef0123456789abcdef
+          ALLOW_EPHEMERAL_DEMO_STORAGE: "true"
+        run: npm run build

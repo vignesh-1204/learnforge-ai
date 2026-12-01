@@ -1,6 +1,6 @@
 # LearnForge AI — Implementation Plan & Milestone Status
 
-**Status:** All Core Engineering Milestones Complete & Locally Verified; Pending User Vercel Sign-In & Production Provisioning  
+**Status:** All Core Engineering Milestones Complete, Verified Locally & Deployed Live to Vercel (`https://learnforge-ai-chi.vercel.app`)  
 **Methodology:** Vertical-slice engineering with test-first critical-path coverage (`ts-fsrs`, auth/ownership, file validation, RAG citation locking, readiness scoring, sandbox CSP, `.apkg`/PDF exports) and full desktop + mobile Playwright E2E verification.
 
 ---
@@ -37,5 +37,6 @@
 - [x] Passed TypeScript strict check (`tsc --noEmit`), ESLint 9 (`eslint .`), Vitest unit & 505-page integration tests (`npm test`), production build (`npm run build`), and Playwright E2E across `desktop-chrome` (`1440×900`) and `mobile-chrome` (`390×844`) with zero console/server errors.
 - [x] Hardened sandboxed Mini-App demo renderer from `innerHTML` to safe DOM `textContent` nodes.
 - [x] Added `.github/workflows/ci.yml`, `README.md`, `docs/DEPLOYMENT.md`.
-- [ ] Push verified repository to GitHub (`learnforge-ai`).
-- [ ] Complete cloud hosting & database authorization (`vercel-plugin` sign-in + managed `DATABASE_URL` + `BLOB_READ_WRITE_TOKEN`), deploy production build, and verify live production URL.
+- [x] Push verified repository to GitHub (`https://github.com/vignesh-1204/learnforge-ai`).
+- [x] Link Vercel project (`prj_TCcVNAEjgqZOTqP4wYw7YbcTi8DP`), provision private Vercel Blob store (`BLOB_READ_WRITE_TOKEN`), configure `AUTH_SECRET`, `BYOK_ENCRYPTION_KEY`, and `ALLOW_EPHEMERAL_DEMO_STORAGE=true`, deploy live to `https://learnforge-ai-chi.vercel.app`, and verify `/`, `/signup`, and `/api/health` (`200 OK`, zero errors).
+- [ ] Attach managed external PostgreSQL (`DATABASE_URL` via Neon/Supabase) and optional server-side AI provider keys to replace ephemeral `/tmp` PGlite fallback (see `docs/KNOWN_LIMITATIONS.md`).

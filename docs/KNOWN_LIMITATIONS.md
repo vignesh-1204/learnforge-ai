@@ -1,6 +1,6 @@
 # LearnForge AI — Known Limitations & External Dependencies
 
-**Last Updated:** 2026-11-29
+**Last Updated:** 2026-12-01
 
 ---
 
@@ -12,8 +12,8 @@
 
 ## 3. External Services & Deployment Authorization State
 - `OPENAI_API_KEY`: Present in the host shell environment for local execution (never committed to git). Server environment keys for Anthropic (`ANTHROPIC_API_KEY`) and Gemini (`GEMINI_API_KEY`) are not configured locally; adapters and encrypted per-user BYOK storage in `/settings` are implemented and verified, with explicit Demo Mode fallback when a provider key is unavailable.
-- **Vercel Hosting (`vercel-plugin_vercel`)**: Installed plugin requires interactive user OAuth sign-in before creating a deployment or linking a remote Vercel project.
-- **Managed PostgreSQL (`DATABASE_URL`) & Vercel Blob (`BLOB_READ_WRITE_TOKEN`)**: Not yet provisioned in the local environment. All schema migrations (`drizzle/0000_lonely_expediter.sql`), queries, tests, and local E2E runs were executed using `@electric-sql/pglite` (in-process PostgreSQL) and `.data/storage/` disk parity.
+- **Vercel Hosting & Blob Storage (`learnforge-ai`)**: Deployed live at `https://learnforge-ai-chi.vercel.app` (`prj_TCcVNAEjgqZOTqP4wYw7YbcTi8DP`) with private Vercel Blob store `learnforge-blob` (`BLOB_READ_WRITE_TOKEN`) plus `AUTH_SECRET` and `BYOK_ENCRYPTION_KEY` configured.
+- **Managed PostgreSQL (`DATABASE_URL`)**: Not yet provisioned via Vercel Marketplace (Neon/Supabase) or external Postgres URL. Currently running with `ALLOW_EPHEMERAL_DEMO_STORAGE=true` so PGlite executes in serverless `/tmp/learnforge-pglite` — this makes all routes boot and work publicly, but data in `/tmp` is ephemeral across cold starts/instances until `DATABASE_URL` is added to Vercel Project Settings. Server-side AI keys (`OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`) are unset in Vercel production, so AI generation uses Demo Mode unless users configure encrypted BYOK keys in `/settings` or server keys are added.
 - **Live LMS Tenants (`Canvas` / `LTI 1.3`)**: Connector endpoints and LTI launch handlers are implemented (`src/lib/lms/connector.ts`, `src/app/api/lms/*`), and clearly marked `verifiedAgainstLiveTenant: false` because no institutional Canvas token or LTI platform JWKS credentials were supplied.
 - **Scanned Image OCR (`Tesseract` / server Vision)**: Multimodal Vision OCR delegates cleanly to configured OpenAI/Gemini vision models when keys exist, with transparent metadata/caption extraction fallback (`ocrUsed`) when offline or unconfigured.
 - **Malware Scanning Hook**: File validation enforces MIME allowlists, magic-byte inspection (`PDF`, `PNG`, `JPEG`, `WEBP`, `ZIP`/`DOCX`/`PPTX`, audio headers), and size caps (`100 MB`); no external ClamAV daemon is connected locally.

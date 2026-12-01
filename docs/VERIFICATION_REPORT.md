@@ -67,4 +67,16 @@ Executed against compiled production Next.js server (`npm run start`, `http://12
 - **Security Headers (`next.config.ts`)**: Enforced `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, and strict CSP headers on `/(.*)`.
 - **Mini-App Sandboxing (`src/app/api/apps/route.ts`, `src/components/studio/MiniAppFrame.tsx`)**: Enforced `<iframe sandbox="allow-scripts" referrerPolicy="no-referrer">` without `allow-same-origin`, wrapped mini-app HTML with restrictive CSP metadata (`default-src 'none'; connect-src 'none'; form-action 'none'`), validated resize `postMessage` origin via `event.source`, and refactored demo fallback output from `innerHTML` to safe DOM `textContent` construction.
 - **Secret Hygiene Scan**: Recursive scan across `src/**/*.ts` and `src/**/*.tsx` found zero `allow-same-origin`, `innerHTML`, `eval(`, `new Function`, or literal API key patterns (`sk-...`); `dangerouslySetInnerHTML` occurs strictly for KaTeX math rendering configured with `trust: false`.
-- **Pending Production External Verifications**: Managed PostgreSQL (`DATABASE_URL`), Vercel Blob (`BLOB_READ_WRITE_TOKEN`), interactive `vercel-plugin` deployment + post-deploy smoke test, and live Canvas/LTI tenant credentials await user authorization/provisioning as documented in `docs/KNOWN_LIMITATIONS.md`.
+
+---
+
+## 5. Production Cloud Deployment & Live Verification (2026-12-01)
+
+- **Live Production URL:** `https://learnforge-ai-chi.vercel.app` (`learnforge-ai-omnimind2.vercel.app`)
+- **Vercel Project & Team:** `learnforge-ai` (`prj_TCcVNAEjgqZOTqP4wYw7YbcTi8DP`, team `omnimind2` / `team_ZuPMe6G1H8FTdYpfaCP5Eele`)
+- **Verified Production Deployment (`dpl_BaWYvcEUvzrfTWcrYZf5omECEt8R`, commit `b7a7fec`):** `READY`
+- **Cloud Storage Provisioned:** Private Vercel Blob store `learnforge-blob` (`store_XJjxOdCSMpTCBSBk`, `BLOB_READ_WRITE_TOKEN` active across production/preview/development).
+- **Live `/api/health` Check (`curl` & `web_fetch_vercel_url`):** HTTP `200 OK` returning `"ok": true`, `"storage": { "backend": "vercel-blob", "isManagedExternal": true }`, `"db": { "driver": "pglite", "isManagedExternal": false, "ready": true }`, plus CSP/HSTS/XFO security headers.
+- **Live Browser Verification (`https://learnforge-ai-chi.vercel.app/` & `/signup`):** Verified HTTP `200`, `0` console errors, `0` page errors, `0` runtime errors in Vercel runtime logs, and intact navigation from `/` to `/signup`.
+- **Pre-Push Re-Verification After Serverless Edits (`src/db/index.ts`, `src/lib/storage/index.ts`, `next.config.ts`):** `tsc --noEmit` PASS, `eslint .` PASS, `vitest run` PASS (`6/6` files, `16/16` tests in `66.74s`).
+- **Remaining Optional Cloud Provisioning:** Attach managed PostgreSQL (`DATABASE_URL` via Neon/Supabase) and optional server-side AI keys (`OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`) or Canvas/LTI credentials; see `docs/KNOWN_LIMITATIONS.md`.

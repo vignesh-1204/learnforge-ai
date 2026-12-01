@@ -37,6 +37,9 @@ const nextConfig: NextConfig = {
     "pdf-lib",
     "sql.js",
   ],
+  outputFileTracingIncludes: {
+    "/*": ["drizzle/**/*", "node_modules/sql.js/dist/sql-wasm.wasm"],
+  },
   async headers() {
     return [
       {

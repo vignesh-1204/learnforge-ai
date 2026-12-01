@@ -1,5 +1,6 @@
 import path from "node:path";
 import fs from "node:fs";
+import os from "node:os";
 import { drizzle as drizzlePg, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
 import { migrate as migratePg } from "drizzle-orm/node-postgres/migrator";
@@ -67,7 +68,9 @@ async function initDb(): Promise<AppDb> {
 
   const pgliteDir = process.env.VITEST
     ? undefined // in-memory per Vitest process, or override via PGLITE_DATA_DIR
-    : path.resolve(process.cwd(), ".data", "pglite");
+    : process.env.VERCEL === "1"
+      ? path.join(os.tmpdir(), "learnforge-pglite")
+      : path.resolve(process.cwd(), ".data", "pglite");
   if (pgliteDir) {
     fs.mkdirSync(pgliteDir, { recursive: true });
   }

@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 
@@ -8,7 +9,10 @@ export interface StoragePutResult {
   byteSize: number;
 }
 
-const LOCAL_STORAGE_ROOT = path.resolve(process.cwd(), ".data", "storage");
+const LOCAL_STORAGE_ROOT =
+  process.env.VERCEL === "1"
+    ? path.join(os.tmpdir(), "learnforge-storage")
+    : path.resolve(process.cwd(), ".data", "storage");
 
 function sanitizeKeySegment(value: string): string {
   return value.replace(/[^a-zA-Z0-9._-]/g, "_").replace(/\.{2,}/g, "_");

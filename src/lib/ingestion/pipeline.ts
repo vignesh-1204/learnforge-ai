@@ -86,13 +86,12 @@ async function persistPagesAndChunks(params: {
   const db = await getDb();
   const routerConfig = await loadUserModelRouterConfig(params.userId);
 
-  for (const page of params.pages) {
-    const wordCount = page.textContent.trim()
-      ? page.textContent.trim().split(/\s+/).length
-      : 0;
-    await db
-      .insert(documentPages)
-      .values({
+  if (params.pages.length > 0) {
+    const pageRows = params.pages.map((page) => {
+      const wordCount = page.textContent.trim()
+        ? page.textContent.trim().split(/\s+/).length
+        : 0;
+      return {
         id: crypto.randomUUID(),
         documentId: params.documentId,
         pageNumber: page.pageNumber,
@@ -102,43 +101,47 @@ async function persistPagesAndChunks(params: {
         startSec: page.startSec ?? null,
         endSec: page.endSec ?? null,
         wordCount,
-      })
-      .onConflictDoNothing();
+      };
+    });
+    await db.insert(documentPages).values(pageRows).onConflictDoNothing();
   }
 
-  for (const fig of params.figures) {
-    let figStorageKey: string | null = null;
-    if (fig.bytes && fig.bytes.byteLength > 0) {
-      figStorageKey = buildStorageKey(
-        params.userId,
-        `figures-${params.documentId}`,
-        `p${fig.pageNumber}-fig${fig.figureIndex}.png`
-      );
-      await putObject(figStorageKey, fig.bytes, fig.mimeType);
-    }
-    await db.insert(extractedFigures).values({
-      id: crypto.randomUUID(),
-      documentId: params.documentId,
-      pageNumber: fig.pageNumber,
-      figureIndex: fig.figureIndex,
-      caption: fig.caption,
-      ocrDescription: fig.ocrDescription,
-      bboxJson: fig.bbox,
-      storageKey: figStorageKey,
-      mimeType: fig.mimeType,
-    });
+  if (params.figures.length > 0) {
+    const figureRows = await Promise.all(
+      params.figures.map(async (fig) => {
+        let figStorageKey: string | null = null;
+        if (fig.bytes && fig.bytes.byteLength > 0) {
+          figStorageKey = buildStorageKey(
+            params.userId,
+            `figures-${params.documentId}`,
+            `p${fig.pageNumber}-fig${fig.figureIndex}.png`
+          );
+          await putObject(figStorageKey, fig.bytes, fig.mimeType);
+        }
+        return {
+          id: crypto.randomUUID(),
+          documentId: params.documentId,
+          pageNumber: fig.pageNumber,
+          figureIndex: fig.figureIndex,
+          caption: fig.caption,
+          ocrDescription: fig.ocrDescription,
+          bboxJson: fig.bbox,
+          storageKey: figStorageKey,
+          mimeType: fig.mimeType,
+        };
+      })
+    );
+    await db.insert(extractedFigures).values(figureRows);
   }
 
   const chunkDrafts = chunkPagesDeterministically(params.pages);
   if (chunkDrafts.length === 0) return params.chunkOffset;
 
-  const insertedChunks: Array<{ id: string; content: string }> = [];
-  for (let i = 0; i < chunkDrafts.length; i++) {
-    const draft = chunkDrafts[i];
+  const chunkRows = chunkDrafts.map((draft, i) => {
     const id = crypto.randomUUID();
     const terms = buildTermFrequencies(draft.content);
     const tokenCount = Object.values(terms).reduce((a, b) => a + b, 0);
-    await db.insert(documentChunks).values({
+    return {
       id,
       documentId: params.documentId,
       studySetId: params.studySetId,
@@ -151,13 +154,22 @@ async function persistPagesAndChunks(params: {
       startSec: draft.startSec ?? null,
       endSec: draft.endSec ?? null,
       bm25TermsJson: terms,
-    });
-    insertedChunks.push({ id, content: draft.content });
-  }
+    };
+  });
+  await db.insert(documentChunks).values(chunkRows);
 
-  // Embed in small batches (<= 32 chunks) to avoid API payload limits
-  for (let i = 0; i < insertedChunks.length; i += 32) {
-    const batchSlice = insertedChunks.slice(i, i + 32);
+  // Embed in batches (<= 32 chunks) to avoid API payload limits, then batch insert vectors.
+  const embeddingRows: Array<{
+    id: string;
+    chunkId: string;
+    studySetId: string;
+    modelName: string;
+    dimensions: number;
+    vector: number[];
+  }> = [];
+
+  for (let i = 0; i < chunkRows.length; i += 32) {
+    const batchSlice = chunkRows.slice(i, i + 32);
     const emb = await generateEmbeddingsBatch(
       batchSlice.map((c) => c.content),
       routerConfig
@@ -165,21 +177,22 @@ async function persistPagesAndChunks(params: {
     for (let j = 0; j < batchSlice.length; j++) {
       const vec = emb.vectors[j];
       if (!vec) continue;
-      await db
-        .insert(embeddings)
-        .values({
-          id: crypto.randomUUID(),
-          chunkId: batchSlice[j].id,
-          studySetId: params.studySetId,
-          modelName: emb.modelName,
-          dimensions: emb.dimensions,
-          vector: vec,
-        })
-        .onConflictDoNothing();
+      embeddingRows.push({
+        id: crypto.randomUUID(),
+        chunkId: batchSlice[j].id,
+        studySetId: params.studySetId,
+        modelName: emb.modelName,
+        dimensions: emb.dimensions,
+        vector: vec,
+      });
     }
   }
 
-  return params.chunkOffset + insertedChunks.length;
+  if (embeddingRows.length > 0) {
+    await db.insert(embeddings).values(embeddingRows).onConflictDoNothing();
+  }
+
+  return params.chunkOffset + chunkRows.length;
 }
 
 async function seedConceptsFromPages(

@@ -38,6 +38,7 @@ import {
   type ConceptNodeRecord,
 } from "@/components/studio/KnowledgeGraphView";
 import { saveOfflineNotes, getOfflineNotes } from "@/lib/offline/indexeddb";
+import { parseJsonResponse } from "@/lib/http/safe-json";
 
 interface StudySetDetailResponse {
   studySet: {
@@ -278,10 +279,9 @@ export function StudySetStudioClient({ studySetId }: { studySetId: string }) {
     while (safety < 80) {
       safety++;
       const res = await fetch(`/api/ingest/${jobId}`, { method: "POST" });
-      const payload = await res.json();
-      if (!res.ok) {
-        throw new Error(payload.error || "Ingestion step failed");
-      }
+      const payload = await parseJsonResponse<{
+        ingestion: { status: string; processedPages: number; totalPages: number };
+      }>(res, "Ingestion step failed");
       const ing = payload.ingestion;
       setUploadProgressLabel(
         `Indexing pages ${ing.processedPages}/${Math.max(1, ing.totalPages)}...`
@@ -325,11 +325,14 @@ export function StudySetStudioClient({ studySetId }: { studySetId: string }) {
             method: "POST",
             body: fd,
           });
-          const json = await res.json();
-          if (!res.ok) throw new Error(json.error || "Chunk upload failed");
+          const json = await parseJsonResponse<{
+            jobId?: string;
+            documentId?: string;
+            ingestion?: { status?: string };
+          }>(res, "Chunk upload failed");
           if (json.jobId) {
             jobId = json.jobId;
-            documentId = json.documentId;
+            documentId = json.documentId ?? "";
             status = json.ingestion?.status ?? "processing";
           }
         }
@@ -338,8 +341,11 @@ export function StudySetStudioClient({ studySetId }: { studySetId: string }) {
         fd.append("studySetId", studySetId);
         fd.append("file", file);
         const res = await fetch("/api/ingest", { method: "POST", body: fd });
-        const json = await res.json();
-        if (!res.ok) throw new Error(json.error || "File upload failed");
+        const json = await parseJsonResponse<{
+          jobId: string;
+          documentId: string;
+          ingestion?: { status?: string };
+        }>(res, "File upload failed");
         jobId = json.jobId;
         documentId = json.documentId;
         status = json.ingestion?.status ?? "ready";
@@ -376,10 +382,7 @@ export function StudySetStudioClient({ studySetId }: { studySetId: string }) {
           textContent: ingestText || undefined,
         }),
       });
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error || "Ingestion failed");
-      }
+      const json = await parseJsonResponse<{ documentId?: string }>(res, "Ingestion failed");
       setIngestUrl("");
       setIngestTitle("");
       setIngestText("");

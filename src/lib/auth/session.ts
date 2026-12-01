@@ -97,30 +97,26 @@ export async function getSessionUser(
       email: users.email,
       name: users.name,
       role: users.role,
+      workspaceId: workspaces.id,
     })
     .from(sessions)
     .innerJoin(users, eq(sessions.userId, users.id))
+    .leftJoin(workspaces, eq(workspaces.userId, users.id))
     .where(and(eq(sessions.tokenHash, tokenHash), gt(sessions.expiresAt, now)))
     .limit(1);
 
   if (rows.length === 0) return null;
   const row = rows[0];
 
-  let ws = await db
-    .select({ id: workspaces.id })
-    .from(workspaces)
-    .where(eq(workspaces.userId, row.userId))
-    .limit(1);
-
-  if (ws.length === 0) {
-    const workspaceId = crypto.randomUUID();
+  let workspaceId = row.workspaceId;
+  if (!workspaceId) {
+    workspaceId = crypto.randomUUID();
     await db.insert(workspaces).values({
       id: workspaceId,
       userId: row.userId,
       name: "My Study Workspace",
       slug: `ws-${row.userId.slice(0, 8)}`,
     });
-    ws = [{ id: workspaceId }];
   }
 
   return {
@@ -128,7 +124,7 @@ export async function getSessionUser(
     email: row.email,
     name: row.name,
     role: row.role,
-    workspaceId: ws[0].id,
+    workspaceId,
   };
 }
 

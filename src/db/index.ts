@@ -59,7 +59,21 @@ async function initDb(): Promise<AppDb> {
     }));
     const db = drizzlePg(pool, { schema });
     if (hasMigrations) {
-      await migratePg(db, { migrationsFolder });
+      const expectedMigrations = fs
+        .readdirSync(migrationsFolder)
+        .filter((f) => f.endsWith(".sql")).length;
+      let alreadyApplied = false;
+      try {
+        const res = await pool.query<{ cnt: number }>(
+          "SELECT count(*)::int AS cnt FROM drizzle.__drizzle_migrations"
+        );
+        alreadyApplied = (res.rows[0]?.cnt ?? 0) >= expectedMigrations;
+      } catch {
+        alreadyApplied = false;
+      }
+      if (!alreadyApplied) {
+        await migratePg(db, { migrationsFolder });
+      }
     }
     globalForDb.__lfDb = db;
     globalForDb.__lfDbDriver = "postgres";

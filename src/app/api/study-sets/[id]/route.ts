@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import {
@@ -87,24 +87,18 @@ export async function GET(
   ]);
 
   const docIds = docRows.map((d) => d.id);
-  const jobs: Array<typeof ingestionJobs.$inferSelect> = [];
-  const figures: Array<typeof extractedFigures.$inferSelect> = [];
-  const pagesPreview: Array<typeof documentPages.$inferSelect> = [];
-
-  for (const docId of docIds) {
-    const [jRows, fRows, pRows] = await Promise.all([
-      db.select().from(ingestionJobs).where(eq(ingestionJobs.documentId, docId)),
-      db.select().from(extractedFigures).where(eq(extractedFigures.documentId, docId)),
-      db
-        .select()
-        .from(documentPages)
-        .where(eq(documentPages.documentId, docId))
-        .limit(40),
-    ]);
-    jobs.push(...jRows);
-    figures.push(...fRows);
-    pagesPreview.push(...pRows);
-  }
+  const [jobs, figures, pagesPreview] =
+    docIds.length > 0
+      ? await Promise.all([
+          db.select().from(ingestionJobs).where(inArray(ingestionJobs.documentId, docIds)),
+          db.select().from(extractedFigures).where(inArray(extractedFigures.documentId, docIds)),
+          db
+            .select()
+            .from(documentPages)
+            .where(inArray(documentPages.documentId, docIds))
+            .limit(80),
+        ])
+      : [[], [], []];
 
   return NextResponse.json({
     studySet,

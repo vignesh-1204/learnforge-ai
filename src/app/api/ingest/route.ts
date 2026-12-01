@@ -31,6 +31,17 @@ const urlIngestSchema = z.object({
 });
 
 export async function POST(request: NextRequest) {
+  try {
+    return await handleIngestPost(request);
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Document ingestion failed" },
+      { status: 500 }
+    );
+  }
+}
+
+async function handleIngestPost(request: NextRequest) {
   const csrf = verifyCsrfOrigin(request);
   if (!csrf.ok) return NextResponse.json({ error: csrf.reason }, { status: 403 });
 

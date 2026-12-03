@@ -394,14 +394,12 @@ export async function POST(request: NextRequest) {
       .from(flashcards)
       .where(eq(flashcards.deckId, data.deckId));
 
-    const createdIds: string[] = [];
-    for (let i = 0; i < generated.data.cards.length; i++) {
-      const c = generated.data.cards[i];
+    const cardRows = generated.data.cards.map((c, i) => {
       const cardId = crypto.randomUUID();
       const verifiedCit: CitationRef | null = c.citationId
         ? citById.get(c.citationId) ?? null
         : ranked[0]?.citation ?? null;
-      await db.insert(flashcards).values({
+      return {
         id: cardId,
         deckId: data.deckId,
         userId: auth.user.id,
@@ -411,27 +409,32 @@ export async function POST(request: NextRequest) {
         clozeText: c.clozeText ?? null,
         sourceCitationJson: verifiedCit,
         position: existingCount.length + i,
+      };
+    });
+    if (cardRows.length > 0) {
+      await db.insert(flashcards).values(cardRows);
+      const fsrsRows = cardRows.map((cardRow) => {
+        const init = createInitialFsrsState(cardRow.id);
+        return {
+          id: crypto.randomUUID(),
+          cardId: cardRow.id,
+          userId: auth.user.id,
+          due: init.due,
+          stability: init.stability,
+          difficulty: init.difficulty,
+          elapsedDays: init.elapsedDays,
+          scheduledDays: init.scheduledDays,
+          reps: init.reps,
+          lapses: init.lapses,
+          learningSteps: init.learningSteps,
+          state: init.state,
+          lastReview: init.lastReview,
+        };
       });
-      const init = createInitialFsrsState(cardId);
-      await db.insert(fsrsStates).values({
-        id: crypto.randomUUID(),
-        cardId,
-        userId: auth.user.id,
-        due: init.due,
-        stability: init.stability,
-        difficulty: init.difficulty,
-        elapsedDays: init.elapsedDays,
-        scheduledDays: init.scheduledDays,
-        reps: init.reps,
-        lapses: init.lapses,
-        learningSteps: init.learningSteps,
-        state: init.state,
-        lastReview: init.lastReview,
-      });
-      createdIds.push(cardId);
+      await db.insert(fsrsStates).values(fsrsRows);
     }
 
-    return NextResponse.json({ ok: true, count: createdIds.length, isDemo: generated.isDemo }, { status: 201 });
+    return NextResponse.json({ ok: true, count: cardRows.length, isDemo: generated.isDemo }, { status: 201 });
   }
 
   if (data.action === "review_card") {

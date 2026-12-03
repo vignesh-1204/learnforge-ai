@@ -3,6 +3,9 @@
 
 :root {
   color-scheme: light dark;
+  --font-sans: "Plus Jakarta Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-serif: "Newsreader", Georgia, "Times New Roman", serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, monospace;
 
   /* Light scheme defaults */
   --bg-canvas: #f8fafc;

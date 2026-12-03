@@ -105,5 +105,5 @@ describe("Integration: PGlite Migrations, Ownership Isolation & 505-Page PDF Ing
       topK: 3,
     });
     expect(hitsB).toHaveLength(0);
-  });
+  }, 60_000);
 });

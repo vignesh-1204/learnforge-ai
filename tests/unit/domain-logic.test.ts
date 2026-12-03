@@ -3,6 +3,7 @@ import { NextRequest } from "next/server";
 import { computeReadinessScore } from "@/lib/planner/readiness";
 import { verifyCsrfOrigin } from "@/lib/security/csrf";
 import { checkRateLimit } from "@/lib/security/rate-limit";
+import { parseJsonResponse } from "@/lib/http/safe-json";
 
 describe("Domain logic: Readiness formula, CSRF guard & Rate Limiter", () => {
   it("computes transparent weighted Exam Readiness strictly within [0, 100]", () => {
@@ -59,5 +60,23 @@ describe("Domain logic: Readiness formula, CSRF guard & Rate Limiter", () => {
     expect(checkRateLimit(key, 2, 60_000).allowed).toBe(true);
     expect(checkRateLimit(key, 2, 60_000).allowed).toBe(true);
     expect(checkRateLimit(key, 2, 60_000).allowed).toBe(false);
+  });
+
+  it("safely parses JSON responses and prevents opaque SyntaxError on HTML/empty 500 errors", async () => {
+    const okRes = new Response(JSON.stringify({ ok: true, id: "abc" }), { status: 200 });
+    await expect(parseJsonResponse<{ ok: boolean; id: string }>(okRes)).resolves.toEqual({
+      ok: true,
+      id: "abc",
+    });
+
+    const htmlErrRes = new Response("<html><body>Internal Server Error</body></html>", {
+      status: 500,
+    });
+    await expect(parseJsonResponse(htmlErrRes, "Upload failed")).rejects.toThrow(
+      /Upload failed \(HTTP 500\): Internal Server Error/
+    );
+
+    const jsonErrRes = new Response(JSON.stringify({ error: "Chunk missing" }), { status: 400 });
+    await expect(parseJsonResponse(jsonErrRes, "Upload failed")).rejects.toThrow("Chunk missing");
   });
 });

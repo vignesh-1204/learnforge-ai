@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Flame, Gamepad2, Heart, Play, Trophy } from "lucide-react";
+import { fetchJson, parseJsonResponse } from "@/lib/http/safe-json";
 
 interface ArcadeCard {
   id: string;
@@ -61,11 +62,7 @@ export function ArcadeClient() {
 
   const { data } = useQuery<ArcadeResponse>({
     queryKey: ["arcade-data"],
-    queryFn: async () => {
-      const res = await fetch("/api/arcade");
-      if (!res.ok) throw new Error("Failed loading arcade");
-      return res.json();
-    },
+    queryFn: () => fetchJson("/api/arcade", undefined, "Failed loading arcade"),
   });
 
   const pool = useMemo(() => {
@@ -94,25 +91,34 @@ export function ArcadeClient() {
     setPlaying(false);
     const durationSec = Math.max(2, elapsedSec);
     const accuracyPct = tries > 0 ? Math.round((hits / tries) * 100) : 100;
-    const res = await fetch("/api/arcade", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        gameMode: mode,
-        score: finalScore,
-        maxScore,
-        durationSec,
-        accuracyPct,
-      }),
-    });
-    const json = await res.json();
-    if (res.ok) {
+    try {
+      const res = await fetch("/api/arcade", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          gameMode: mode,
+          score: finalScore,
+          maxScore,
+          durationSec,
+          accuracyPct,
+        }),
+      });
+      const json = await parseJsonResponse<{ profile?: { xp?: number } }>(
+        res,
+        "Failed saving arcade score"
+      );
       setResultBanner(
         `Run complete! Score ${finalScore}/${maxScore} (${accuracyPct}% accuracy) · +${
           json.profile?.xp !== undefined ? "XP recorded" : "Saved"
         }`
       );
       await qc.invalidateQueries({ queryKey: ["arcade-data"] });
+    } catch (err) {
+      setResultBanner(
+        `Round finished (${finalScore}/${maxScore}), but save failed: ${
+          err instanceof Error ? err.message : "Network error"
+        }`
+      );
     }
   };
 

@@ -38,7 +38,7 @@ import {
   type ConceptNodeRecord,
 } from "@/components/studio/KnowledgeGraphView";
 import { saveOfflineNotes, getOfflineNotes } from "@/lib/offline/indexeddb";
-import { parseJsonResponse } from "@/lib/http/safe-json";
+import { fetchJson, parseJsonResponse } from "@/lib/http/safe-json";
 
 interface StudySetDetailResponse {
   studySet: {
@@ -188,11 +188,12 @@ export function StudySetStudioClient({ studySetId }: { studySetId: string }) {
 
   const { data, isLoading, error } = useQuery<StudySetDetailResponse>({
     queryKey: ["study-set", studySetId],
-    queryFn: async () => {
-      const res = await fetch(`/api/study-sets/${studySetId}`);
-      if (!res.ok) throw new Error("Failed to load study set");
-      return res.json();
-    },
+    queryFn: () =>
+      fetchJson<StudySetDetailResponse>(
+        `/api/study-sets/${studySetId}`,
+        undefined,
+        "Failed to load study set"
+      ),
   });
 
   // Sync offline notes snapshot when data loads
@@ -234,13 +235,12 @@ export function StudySetStudioClient({ studySetId }: { studySetId: string }) {
   }>({
     queryKey: ["doc-pages", effectiveInspectedDocId, docWindowStart],
     enabled: Boolean(effectiveInspectedDocId),
-    queryFn: async () => {
-      const res = await fetch(
-        `/api/documents/${effectiveInspectedDocId}?page=${docWindowStart}&limit=10`
-      );
-      if (!res.ok) throw new Error("Failed to load source pages");
-      return res.json();
-    },
+    queryFn: () =>
+      fetchJson(
+        `/api/documents/${effectiveInspectedDocId}?page=${docWindowStart}&limit=10`,
+        undefined,
+        "Failed to load source pages"
+      ),
   });
 
   // Tutor messages query
@@ -251,13 +251,11 @@ export function StudySetStudioClient({ studySetId }: { studySetId: string }) {
   }>({
     queryKey: ["tutor-messages", studySetId, effectiveTutorSessionId, activeBranchId],
     enabled: activeTab === "tutor" || Boolean(effectiveTutorSessionId),
-    queryFn: async () => {
+    queryFn: () => {
       const params = new URLSearchParams({ studySetId });
       if (effectiveTutorSessionId) params.set("sessionId", effectiveTutorSessionId);
       if (activeBranchId) params.set("branchId", activeBranchId);
-      const res = await fetch(`/api/tutor?${params.toString()}`);
-      if (!res.ok) throw new Error("Failed to fetch Nova Tutor messages");
-      return res.json();
+      return fetchJson(`/api/tutor?${params.toString()}`, undefined, "Failed to fetch Nova Tutor messages");
     },
   });
 
@@ -398,11 +396,21 @@ export function StudySetStudioClient({ studySetId }: { studySetId: string }) {
   };
 
   const handleDeleteDocument = async (docId: string) => {
-    const res = await fetch(`/api/documents/${docId}`, { method: "DELETE" });
-    if (res.ok) {
+    if (
+      typeof window !== "undefined" &&
+      !window.confirm("Remove this document and its indexed chunks from the study set?")
+    ) {
+      return;
+    }
+    setErrorBanner(null);
+    try {
+      const res = await fetch(`/api/documents/${docId}`, { method: "DELETE" });
+      await parseJsonResponse(res, "Failed to remove document");
       if (inspectedDocId === docId) setInspectedDocId(null);
       await qc.invalidateQueries({ queryKey: ["study-set", studySetId] });
       setStatusNotice("Removed document and purged associated vector chunks.");
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "Failed to remove document");
     }
   };
 
@@ -419,8 +427,7 @@ export function StudySetStudioClient({ studySetId }: { studySetId: string }) {
           focusTopic: noteFocusTopic.trim() || undefined,
         }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Failed to generate note");
+      const json = await parseJsonResponse<{ note: { id: string } }>(res, "Failed to generate note");
       setSelectedNoteId(json.note.id);
       setEditingNote(false);
       await qc.invalidateQueries({ queryKey: ["study-set", studySetId] });
@@ -454,8 +461,7 @@ export function StudySetStudioClient({ studySetId }: { studySetId: string }) {
           expectedVersion: activeNote.version,
         }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Failed to update note");
+      await parseJsonResponse(res, "Failed to update note");
       setEditingNote(false);
       await qc.invalidateQueries({ queryKey: ["study-set", studySetId] });
       setStatusNotice("Saved note revisions.");
@@ -469,6 +475,7 @@ export function StudySetStudioClient({ studySetId }: { studySetId: string }) {
   const handleAddHighlight = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeNote || !highlightQuote.trim()) return;
+    setErrorBanner(null);
     const nextHighlights: NoteHighlight[] = [
       ...(activeNote.highlightsJson ?? []),
       {
@@ -479,19 +486,22 @@ export function StudySetStudioClient({ studySetId }: { studySetId: string }) {
         createdAt: new Date().toISOString(),
       },
     ];
-    const res = await fetch("/api/notes", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        id: activeNote.id,
-        highlightsJson: nextHighlights,
-      }),
-    });
-    if (res.ok) {
+    try {
+      const res = await fetch("/api/notes", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: activeNote.id,
+          highlightsJson: nextHighlights,
+        }),
+      });
+      await parseJsonResponse(res, "Failed to save highlight");
       setHighlightQuote("");
       setHighlightMemo("");
       await qc.invalidateQueries({ queryKey: ["study-set", studySetId] });
       setStatusNotice("Saved highlight & inline annotation.");
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "Failed to save highlight");
     }
   };
 
@@ -516,58 +526,72 @@ export function StudySetStudioClient({ studySetId }: { studySetId: string }) {
 
   const handleCreateFlashcardFromSelection = async (selectedText: string) => {
     setErrorBanner(null);
-    let deckId = data?.decks[0]?.id;
-    if (!deckId) {
-      const deckRes = await fetch("/api/flashcards", {
+    try {
+      let deckId = data?.decks[0]?.id;
+      if (!deckId) {
+        const deckRes = await fetch("/api/flashcards", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "create_deck",
+            title: `${data?.studySet.title ?? "Study Set"} Deck`,
+            studySetId,
+          }),
+        });
+        const deckJson = await parseJsonResponse<{ deck?: { id: string } }>(
+          deckRes,
+          "Could not initialize deck"
+        );
+        deckId = deckJson.deck?.id;
+      }
+      if (!deckId) {
+        setErrorBanner("Could not initialize deck for flashcard creation.");
+        return;
+      }
+      const cardRes = await fetch("/api/flashcards", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          action: "create_deck",
-          title: `${data?.studySet.title ?? "Study Set"} Deck`,
-          studySetId,
+          action: "create_card",
+          deckId,
+          cardType: "concept_definition",
+          front: `Explain this concept from ${data?.studySet.title ?? "your notes"}:`,
+          back: selectedText.slice(0, 1000),
         }),
       });
-      const deckJson = await deckRes.json();
-      deckId = deckJson.deck?.id;
-    }
-    if (!deckId) {
-      setErrorBanner("Could not initialize deck for flashcard creation.");
-      return;
-    }
-    const cardRes = await fetch("/api/flashcards", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "create_card",
-        deckId,
-        cardType: "concept_definition",
-        front: `Explain this concept from ${data?.studySet.title ?? "your notes"}:`,
-        back: selectedText.slice(0, 1000),
-      }),
-    });
-    if (cardRes.ok) {
+      await parseJsonResponse(cardRes, "Failed to create flashcard");
       await qc.invalidateQueries({ queryKey: ["study-set", studySetId] });
       setStatusNotice("Created new FSRS flashcard from selected text!");
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "Failed to create flashcard");
     }
   };
 
   const handleCreateTutorSession = async () => {
-    const res = await fetch("/api/tutor", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "create_session",
-        studySetId,
-        title: `${data?.studySet.title ?? "Study"} (${tutorMode})`,
-        mode: tutorMode,
-      }),
-    });
-    const json = await res.json();
-    if (res.ok && json.session) {
-      setSelectedTutorSessionId(json.session.id);
-      setActiveBranchId("main");
-      await qc.invalidateQueries({ queryKey: ["study-set", studySetId] });
-      await refetchTutor();
+    setErrorBanner(null);
+    try {
+      const res = await fetch("/api/tutor", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "create_session",
+          studySetId,
+          title: `${data?.studySet.title ?? "Study"} (${tutorMode})`,
+          mode: tutorMode,
+        }),
+      });
+      const json = await parseJsonResponse<{ session?: { id: string } }>(
+        res,
+        "Failed to create Nova session"
+      );
+      if (json.session) {
+        setSelectedTutorSessionId(json.session.id);
+        setActiveBranchId("main");
+        await qc.invalidateQueries({ queryKey: ["study-set", studySetId] });
+        await refetchTutor();
+      }
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "Failed to create Nova session");
     }
   };
 
@@ -589,9 +613,12 @@ export function StudySetStudioClient({ studySetId }: { studySetId: string }) {
             mode: tutorMode,
           }),
         });
-        const cj = await cr.json();
-        sid = cj.session?.id;
-        setSelectedTutorSessionId(sid);
+        const cj = await parseJsonResponse<{ session?: { id: string } }>(
+          cr,
+          "Failed to open Nova session"
+        );
+        sid = cj.session?.id ?? "";
+        if (sid) setSelectedTutorSessionId(sid);
       }
       if (!sid) throw new Error("Failed to open Nova session");
 
@@ -606,8 +633,7 @@ export function StudySetStudioClient({ studySetId }: { studySetId: string }) {
           branchId: activeBranchId,
         }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Failed to send message");
+      await parseJsonResponse(res, "Failed to send message");
       setTutorInput("");
       await qc.invalidateQueries({ queryKey: ["study-set", studySetId] });
       await refetchTutor();
@@ -619,38 +645,61 @@ export function StudySetStudioClient({ studySetId }: { studySetId: string }) {
   };
 
   const handleTogglePin = async (messageId: string) => {
-    await fetch("/api/tutor", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "toggle_pin", messageId }),
-    });
-    await refetchTutor();
+    setErrorBanner(null);
+    try {
+      const res = await fetch("/api/tutor", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "toggle_pin", messageId }),
+      });
+      await parseJsonResponse(res, "Failed updating message pin");
+      await refetchTutor();
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "Failed updating pin");
+    }
   };
 
   const handleResetSession = async () => {
     if (!effectiveTutorSessionId) return;
-    await fetch("/api/tutor", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "reset_session", sessionId: effectiveTutorSessionId }),
-    });
-    await refetchTutor();
-    setStatusNotice("Conversation reset cleanly.");
+    setErrorBanner(null);
+    try {
+      const res = await fetch("/api/tutor", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "reset_session", sessionId: effectiveTutorSessionId }),
+      });
+      await parseJsonResponse(res, "Failed resetting conversation");
+      await refetchTutor();
+      setStatusNotice("Conversation reset cleanly.");
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "Reset failed");
+    }
   };
 
   const handleSpeakText = async (text: string) => {
-    const res = await fetch("/api/tutor", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "tts", text: text.slice(0, 1200) }),
-    });
-    const json = await res.json();
-    if (json.mode === "audio" && json.base64) {
-      const audio = new Audio(`data:${json.mimeType};base64,${json.base64}`);
-      void audio.play();
-    } else if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-      window.speechSynthesis.speak(new SpeechSynthesisUtterance(text.slice(0, 800)));
+    try {
+      const res = await fetch("/api/tutor", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "tts", text: text.slice(0, 1200) }),
+      });
+      const json = await parseJsonResponse<{
+        mode?: string;
+        mimeType?: string;
+        base64?: string;
+      }>(res, "Speech synthesis failed");
+      if (json.mode === "audio" && json.base64) {
+        const audio = new Audio(`data:${json.mimeType};base64,${json.base64}`);
+        void audio.play();
+      } else if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(new SpeechSynthesisUtterance(text.slice(0, 800)));
+      }
+    } catch {
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(new SpeechSynthesisUtterance(text.slice(0, 800)));
+      }
     }
   };
 
@@ -701,8 +750,10 @@ export function StudySetStudioClient({ studySetId }: { studySetId: string }) {
           topic: tutorMeTopic.trim() || undefined,
         }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Failed to generate Tutor Me lesson");
+      const json = await parseJsonResponse<{ lesson: { id: string } }>(
+        res,
+        "Failed to generate Tutor Me lesson"
+      );
       setSelectedLessonId(json.lesson.id);
       await qc.invalidateQueries({ queryKey: ["study-set", studySetId] });
       setStatusNotice("Generated interactive whiteboard lesson!");
@@ -734,22 +785,29 @@ export function StudySetStudioClient({ studySetId }: { studySetId: string }) {
 
   const handleAdvanceSlide = async (nextIdx: number) => {
     if (!activeLesson) return;
-    await fetch("/api/tutor-me", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "advance_slide",
-        sessionId: activeLesson.record.id,
-        slideIndex: nextIdx,
-      }),
-    });
-    await qc.invalidateQueries({ queryKey: ["study-set", studySetId] });
+    setErrorBanner(null);
+    try {
+      const res = await fetch("/api/tutor-me", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "advance_slide",
+          sessionId: activeLesson.record.id,
+          slideIndex: nextIdx,
+        }),
+      });
+      await parseJsonResponse(res, "Failed advancing whiteboard slide");
+      await qc.invalidateQueries({ queryKey: ["study-set", studySetId] });
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "Failed advancing slide");
+    }
   };
 
   const handleInterruptLesson = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeLesson || !interruptPrompt.trim()) return;
     setInterruptBusy(true);
+    setErrorBanner(null);
     try {
       const idx = activeLesson.state.currentSlideIndex ?? 0;
       const res = await fetch("/api/tutor-me", {
@@ -763,10 +821,11 @@ export function StudySetStudioClient({ studySetId }: { studySetId: string }) {
           prompt: interruptPrompt.trim(),
         }),
       });
-      if (res.ok) {
-        setInterruptPrompt("");
-        await qc.invalidateQueries({ queryKey: ["study-set", studySetId] });
-      }
+      await parseJsonResponse(res, "Failed sending lesson interruption");
+      setInterruptPrompt("");
+      await qc.invalidateQueries({ queryKey: ["study-set", studySetId] });
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "Lesson interaction failed");
     } finally {
       setInterruptBusy(false);
     }

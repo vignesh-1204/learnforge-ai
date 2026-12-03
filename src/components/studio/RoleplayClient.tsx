@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Award, CheckCircle2, Loader2, Mic, Send, Theater, Volume2 } from "lucide-react";
+import { fetchJson, parseJsonResponse } from "@/lib/http/safe-json";
 
 interface RoleplaySessionRow {
   id: string;
@@ -48,20 +49,12 @@ export function RoleplayClient() {
 
   const { data: ws } = useQuery<{ studySets: Array<{ id: string; title: string }> }>({
     queryKey: ["workspace-roleplay"],
-    queryFn: async () => {
-      const res = await fetch("/api/workspace");
-      if (!res.ok) throw new Error("Failed workspace load");
-      return res.json();
-    },
+    queryFn: () => fetchJson("/api/workspace", undefined, "Failed workspace load"),
   });
 
   const { data } = useQuery<{ sessions: RoleplaySessionRow[] }>({
     queryKey: ["roleplay-sessions"],
-    queryFn: async () => {
-      const res = await fetch("/api/roleplay");
-      if (!res.ok) throw new Error("Failed roleplay sessions");
-      return res.json();
-    },
+    queryFn: () => fetchJson("/api/roleplay", undefined, "Failed roleplay sessions"),
   });
 
   const effectiveActiveId = activeId || data?.sessions[0]?.id || "";
@@ -84,8 +77,10 @@ export function RoleplayClient() {
           difficulty,
         }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Failed starting simulation");
+      const json = await parseJsonResponse<{ session: { id: string } }>(
+        res,
+        "Failed starting simulation"
+      );
       setActiveId(json.session.id);
       await qc.invalidateQueries({ queryKey: ["roleplay-sessions"] });
     } catch (err) {
@@ -110,8 +105,7 @@ export function RoleplayClient() {
           message: turnInput.trim(),
         }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Failed sending turn");
+      await parseJsonResponse(res, "Failed sending turn");
       setTurnInput("");
       await qc.invalidateQueries({ queryKey: ["roleplay-sessions"] });
     } catch (err) {
@@ -124,13 +118,17 @@ export function RoleplayClient() {
   const handleComplete = async () => {
     if (!activeSession) return;
     setCompleting(true);
+    setErrorMsg(null);
     try {
-      await fetch("/api/roleplay", {
+      const res = await fetch("/api/roleplay", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "complete_session", sessionId: activeSession.id }),
       });
+      await parseJsonResponse(res, "Failed completing simulation");
       await qc.invalidateQueries({ queryKey: ["roleplay-sessions"] });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Completion failed");
     } finally {
       setCompleting(false);
     }
@@ -373,7 +371,7 @@ export function RoleplayClient() {
                     value={turnInput}
                     onChange={(e) => setTurnInput(e.target.value)}
                     placeholder="Respond in character..."
-                    className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2 text-sm"
+                    className="min-w-0 flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2 text-sm"
                   />
                   <button
                     type="submit"

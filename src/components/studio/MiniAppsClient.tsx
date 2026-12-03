@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Code2, ExternalLink, Globe, Loader2, Save, Search, Share2, Sparkles } from "lucide-react";
 import { MiniAppFrame } from "@/components/studio/MiniAppFrame";
+import { fetchJson, parseJsonResponse } from "@/lib/http/safe-json";
 
 interface MiniAppRow {
   id: string;
@@ -35,22 +36,16 @@ export function MiniAppsClient() {
 
   const { data: ws } = useQuery<{ studySets: Array<{ id: string; title: string }> }>({
     queryKey: ["workspace-miniapps"],
-    queryFn: async () => {
-      const res = await fetch("/api/workspace");
-      if (!res.ok) throw new Error("Failed workspace load");
-      return res.json();
-    },
+    queryFn: () => fetchJson("/api/workspace", undefined, "Failed workspace load"),
   });
 
   const { data } = useQuery<{ apps: MiniAppRow[] }>({
     queryKey: ["mini-apps", galleryMode, searchQ],
-    queryFn: async () => {
+    queryFn: () => {
       const params = new URLSearchParams();
       if (galleryMode) params.set("gallery", "true");
       if (searchQ.trim()) params.set("q", searchQ.trim());
-      const res = await fetch(`/api/apps?${params.toString()}`);
-      if (!res.ok) throw new Error("Failed loading mini-apps");
-      return res.json();
+      return fetchJson(`/api/apps?${params.toString()}`, undefined, "Failed loading mini-apps");
     },
   });
 
@@ -75,8 +70,7 @@ export function MiniAppsClient() {
           prompt: prompt.trim(),
         }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Mini-app build failed");
+      const json = await parseJsonResponse<{ app: MiniAppRow }>(res, "Mini-app build failed");
       setActiveId(json.app.id);
       setDirtyCodeMap((m) => ({ ...m, [json.app.id]: json.app.htmlCode }));
       setTitle("");
@@ -93,6 +87,7 @@ export function MiniAppsClient() {
   const handleSaveCode = async () => {
     if (!activeApp) return;
     setSaving(true);
+    setErrorMsg(null);
     try {
       const res = await fetch("/api/apps", {
         method: "POST",
@@ -106,12 +101,14 @@ export function MiniAppsClient() {
           htmlCode: currentEditCode,
         }),
       });
-      const json = await res.json();
-      if (res.ok && json.app) {
-        setDirtyCodeMap((m) => ({ ...m, [json.app.id]: json.app.htmlCode }));
+      const json = await parseJsonResponse<{ app?: MiniAppRow }>(res, "Failed saving mini-app HTML");
+      if (json.app) {
+        setDirtyCodeMap((m) => ({ ...m, [json.app!.id]: json.app!.htmlCode }));
         await qc.invalidateQueries({ queryKey: ["mini-apps"] });
         setStatusMsg("Saved updated mini-app HTML inside strict CSP wrapper.");
       }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Save failed");
     } finally {
       setSaving(false);
     }
@@ -119,16 +116,22 @@ export function MiniAppsClient() {
 
   const handleToggleShare = async () => {
     if (!activeApp) return;
-    await fetch("/api/apps", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "toggle_share",
-        id: activeApp.id,
-        isPublic: !activeApp.isPublic,
-      }),
-    });
-    await qc.invalidateQueries({ queryKey: ["mini-apps"] });
+    setErrorMsg(null);
+    try {
+      const res = await fetch("/api/apps", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "toggle_share",
+          id: activeApp.id,
+          isPublic: !activeApp.isPublic,
+        }),
+      });
+      await parseJsonResponse(res, "Failed updating share status");
+      await qc.invalidateQueries({ queryKey: ["mini-apps"] });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Share toggle failed");
+    }
   };
 
   return (

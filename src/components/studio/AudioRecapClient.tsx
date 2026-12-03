@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AudioLines, Download, HardDrive, Loader2, Play, Send, Sparkles, Square } from "lucide-react";
 import { getOfflineAudio, saveOfflineAudio } from "@/lib/offline/indexeddb";
+import { fetchJson, parseJsonResponse } from "@/lib/http/safe-json";
 
 interface AudioRecapRow {
   id: string;
@@ -42,20 +43,12 @@ export function AudioRecapClient() {
 
   const { data: ws } = useQuery<{ studySets: Array<{ id: string; title: string }> }>({
     queryKey: ["workspace-audio"],
-    queryFn: async () => {
-      const res = await fetch("/api/workspace");
-      if (!res.ok) throw new Error("Failed workspace load");
-      return res.json();
-    },
+    queryFn: () => fetchJson("/api/workspace", undefined, "Failed workspace load"),
   });
 
   const { data } = useQuery<{ recaps: AudioRecapRow[] }>({
     queryKey: ["audio-recaps"],
-    queryFn: async () => {
-      const res = await fetch("/api/audio");
-      if (!res.ok) throw new Error("Failed fetching audio recaps");
-      return res.json();
-    },
+    queryFn: () => fetchJson("/api/audio", undefined, "Failed fetching audio recaps"),
   });
 
   const effectiveStudySetId = studySetId || ws?.studySets[0]?.id || "";
@@ -88,8 +81,10 @@ export function AudioRecapClient() {
           selectedChapters: chapters,
         }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Audio generation failed");
+      const json = await parseJsonResponse<{ recap: { id: string } }>(
+        res,
+        "Audio generation failed"
+      );
       setActiveId(json.recap.id);
       setTitle("");
       await qc.invalidateQueries({ queryKey: ["audio-recaps"] });
@@ -159,18 +154,23 @@ export function AudioRecapClient() {
   const handleAskTimestamp = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeRecap || !qaText.trim()) return;
-    const res = await fetch("/api/audio", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "ask_timestamp",
-        recapId: activeRecap.id,
-        timestampSec: currentSec,
-        question: qaText.trim(),
-      }),
-    });
-    const json = await res.json();
-    if (res.ok) setQaAnswer(json.answer);
+    setErrorMsg(null);
+    try {
+      const res = await fetch("/api/audio", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "ask_timestamp",
+          recapId: activeRecap.id,
+          timestampSec: currentSec,
+          question: qaText.trim(),
+        }),
+      });
+      const json = await parseJsonResponse<{ answer: string }>(res, "Timestamp Q&A failed");
+      setQaAnswer(json.answer);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Timestamp Q&A failed");
+    }
   };
 
   return (

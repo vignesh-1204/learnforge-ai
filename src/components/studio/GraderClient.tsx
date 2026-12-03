@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, FileCheck2, GitCompare, Loader2, Plus } from "lucide-react";
 import type { RubricCriterion } from "@/db/schema";
+import { fetchJson, parseJsonResponse } from "@/lib/http/safe-json";
 
 interface RubricRow {
   id: string;
@@ -83,11 +84,7 @@ export function GraderClient() {
 
   const { data } = useQuery<{ rubrics: RubricRow[]; assignments: AssignmentRow[] }>({
     queryKey: ["grader-data"],
-    queryFn: async () => {
-      const res = await fetch("/api/grader");
-      if (!res.ok) throw new Error("Failed loading grader workspace");
-      return res.json();
-    },
+    queryFn: () => fetchJson("/api/grader", undefined, "Failed loading grader workspace"),
   });
 
   const effectiveRubricId = selectedRubricId || data?.rubrics[0]?.id || "";
@@ -107,8 +104,7 @@ export function GraderClient() {
           criteria,
         }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Failed saving rubric");
+      const json = await parseJsonResponse<{ rubric: { id: string } }>(res, "Failed saving rubric");
       setSelectedRubricId(json.rubric.id);
       await qc.invalidateQueries({ queryKey: ["grader-data"] });
     } catch (err) {
@@ -139,8 +135,7 @@ export function GraderClient() {
           parentAssignmentId: parentId,
         }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Grading failed");
+      const json = await parseJsonResponse<{ assignment: { id: string } }>(res, "Grading failed");
       setActiveAssignmentId(json.assignment.id);
       if (parentId) setComparePreviousId(parentId);
       setParentId(null);

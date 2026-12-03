@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import type { CitationRef } from "@/db/schema";
 import { SafeMarkdown } from "@/components/ui/SafeMarkdown";
+import { fetchJson, parseJsonResponse } from "@/lib/http/safe-json";
 
 interface WorkspaceLite {
   studySets: Array<{ id: string; title: string; subjectTag: string }>;
@@ -55,45 +56,44 @@ export function TutorPageClient() {
 
   const { data: ws } = useQuery<WorkspaceLite>({
     queryKey: ["workspace-lite"],
-    queryFn: async () => {
-      const res = await fetch("/api/workspace");
-      if (!res.ok) throw new Error("Failed workspace load");
-      return res.json();
-    },
+    queryFn: () => fetchJson("/api/workspace", undefined, "Failed workspace load"),
   });
 
   const { data: tutorData, isLoading, refetch } = useQuery<TutorResponse>({
     queryKey: ["standalone-tutor", selectedSetId, selectedSessionId, branchId],
-    queryFn: async () => {
+    queryFn: () => {
       const params = new URLSearchParams();
       if (selectedSetId) params.set("studySetId", selectedSetId);
       if (selectedSessionId) params.set("sessionId", selectedSessionId);
       if (branchId) params.set("branchId", branchId);
-      const res = await fetch(`/api/tutor?${params.toString()}`);
-      if (!res.ok) throw new Error("Failed loading Nova sessions");
-      return res.json();
+      return fetchJson(`/api/tutor?${params.toString()}`, undefined, "Failed loading Nova sessions");
     },
   });
 
   const handleCreateSession = async () => {
     setErrorMsg(null);
-    const res = await fetch("/api/tutor", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "create_session",
-        studySetId: selectedSetId || null,
-        title: `Nova Tutor (${mode})`,
-        mode,
-      }),
-    });
-    const json = await res.json();
-    if (res.ok && json.session) {
-      setSelectedSessionId(json.session.id);
-      setBranchId("main");
-      await refetch();
-    } else {
-      setErrorMsg(json.error || "Could not create session");
+    try {
+      const res = await fetch("/api/tutor", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "create_session",
+          studySetId: selectedSetId || null,
+          title: `Nova Tutor (${mode})`,
+          mode,
+        }),
+      });
+      const json = await parseJsonResponse<{ session?: { id: string } }>(
+        res,
+        "Could not create session"
+      );
+      if (json.session) {
+        setSelectedSessionId(json.session.id);
+        setBranchId("main");
+        await refetch();
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Could not create session");
     }
   };
 
@@ -115,8 +115,10 @@ export function TutorPageClient() {
             mode,
           }),
         });
-        const cj = await cr.json();
-        if (!cr.ok) throw new Error(cj.error || "Session creation failed");
+        const cj = await parseJsonResponse<{ session: { id: string } }>(
+          cr,
+          "Session creation failed"
+        );
         sid = cj.session.id;
         setSelectedSessionId(sid);
       }
@@ -131,8 +133,7 @@ export function TutorPageClient() {
           branchId,
         }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Failed sending message");
+      await parseJsonResponse(res, "Failed sending message");
       setPrompt("");
       await qc.invalidateQueries({ queryKey: ["standalone-tutor"] });
     } catch (err) {
@@ -143,17 +144,28 @@ export function TutorPageClient() {
   };
 
   const handleSpeak = async (text: string) => {
-    const res = await fetch("/api/tutor", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "tts", text: text.slice(0, 1200) }),
-    });
-    const json = await res.json();
-    if (json.mode === "audio" && json.base64) {
-      void new Audio(`data:${json.mimeType};base64,${json.base64}`).play();
-    } else if ("speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-      window.speechSynthesis.speak(new SpeechSynthesisUtterance(text.slice(0, 800)));
+    try {
+      const res = await fetch("/api/tutor", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "tts", text: text.slice(0, 1200) }),
+      });
+      const json = await parseJsonResponse<{
+        mode?: string;
+        mimeType?: string;
+        base64?: string;
+      }>(res, "TTS unavailable");
+      if (json.mode === "audio" && json.base64) {
+        void new Audio(`data:${json.mimeType};base64,${json.base64}`).play();
+      } else if ("speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(new SpeechSynthesisUtterance(text.slice(0, 800)));
+      }
+    } catch {
+      if ("speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(new SpeechSynthesisUtterance(text.slice(0, 800)));
+      }
     }
   };
 

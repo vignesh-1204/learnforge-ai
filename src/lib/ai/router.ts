@@ -79,6 +79,7 @@ async function callOpenAiCompatible(
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
 
+  const timeoutMs = opts.tier === "reasoning" ? 45_000 : 22_000;
   const res = await fetch(`${baseUrl.replace(/\/$/, "")}/chat/completions`, {
     method: "POST",
     headers,
@@ -88,7 +89,7 @@ async function callOpenAiCompatible(
       max_tokens: opts.maxTokens ?? 1800,
       messages: [{ role: "system", content: opts.system }, ...opts.messages],
     }),
-    signal: AbortSignal.timeout(45_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (!res.ok) {
     const errText = await res.text().catch(() => "");

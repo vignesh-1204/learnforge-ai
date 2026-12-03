@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { and, asc, desc, eq, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import {
@@ -70,15 +70,14 @@ export async function GET(request: NextRequest) {
   ]);
 
   const quizIds = quizRows.map((q) => q.id);
-  const allQuestions: Array<typeof questions.$inferSelect> = [];
-  for (const qid of quizIds) {
-    const q = await db
-      .select()
-      .from(questions)
-      .where(eq(questions.quizId, qid))
-      .orderBy(asc(questions.position));
-    allQuestions.push(...q);
-  }
+  const allQuestions =
+    quizIds.length > 0
+      ? await db
+          .select()
+          .from(questions)
+          .where(inArray(questions.quizId, quizIds))
+          .orderBy(asc(questions.position))
+      : [];
 
   return NextResponse.json({
     quizzes: quizRows,
@@ -281,15 +280,14 @@ export async function POST(request: NextRequest) {
     });
 
     const citById = new Map(ranked.map((r) => [r.citation.citationId, r.citation]));
-    for (let i = 0; i < generated.data.questions.length; i++) {
-      const q = generated.data.questions[i];
+    const questionRows = generated.data.questions.map((q, i) => {
       const cit: CitationRef[] =
         q.citationId && citById.has(q.citationId)
           ? [citById.get(q.citationId)!]
           : ranked[0]
           ? [ranked[0].citation]
           : [];
-      await db.insert(questions).values({
+      return {
         id: crypto.randomUUID(),
         quizId,
         userId: auth.user.id,
@@ -303,9 +301,12 @@ export async function POST(request: NextRequest) {
         explanation: q.explanation,
         citationsJson: cit,
         // Never mark AI-generated questions as expert_verified automatically
-        verificationStatus: "ai_generated",
+        verificationStatus: "ai_generated" as const,
         position: i,
-      });
+      };
+    });
+    if (questionRows.length > 0) {
+      await db.insert(questions).values(questionRows);
     }
 
     const [createdQuiz] = await db.select().from(quizzes).where(eq(quizzes.id, quizId));

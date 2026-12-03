@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { fetchJson, parseJsonResponse } from "@/lib/http/safe-json";
 import {
   BookOpen,
   Flame,
@@ -65,9 +66,15 @@ interface WorkspaceResponse {
 export function DashboardClient({ userName }: { userName: string }) {
   const queryClient = useQueryClient();
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [filterMode, setFilterMode] = useState<"all" | "favorites" | "trash">("all");
   const setDialogRef = useRef<HTMLDialogElement>(null);
   const courseDialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 250);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
 
   const [newSetTitle, setNewSetTitle] = useState("");
   const [newSetDesc, setNewSetDesc] = useState("");
@@ -81,14 +88,13 @@ export function DashboardClient({ userName }: { userName: string }) {
   const [errMsg, setErrMsg] = useState<string | null>(null);
 
   const { data, isLoading, error } = useQuery<WorkspaceResponse>({
-    queryKey: ["workspace", searchQuery],
-    queryFn: async () => {
-      const url = searchQuery.trim().length >= 2
-        ? `/api/workspace?q=${encodeURIComponent(searchQuery.trim())}`
-        : "/api/workspace";
-      const res = await fetch(url);
-      if (!res.ok) throw new Error("Failed to load workspace");
-      return res.json();
+    queryKey: ["workspace", debouncedSearch],
+    queryFn: () => {
+      const url =
+        debouncedSearch.length >= 2
+          ? `/api/workspace?q=${encodeURIComponent(debouncedSearch)}`
+          : "/api/workspace";
+      return fetchJson<WorkspaceResponse>(url, undefined, "Failed to load workspace");
     },
   });
 
@@ -99,26 +105,25 @@ export function DashboardClient({ userName }: { userName: string }) {
     setBusy(true);
     setErrMsg(null);
     try {
-      const res = await fetch("/api/study-sets", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: newSetTitle,
-          description: newSetDesc,
-          subjectTag: newSetTag,
-          courseId: newSetCourseId || null,
-        }),
-      });
-      const json = (await res.json()) as {
-        error?: string;
+      const json = await fetchJson<{
         studySet?: WorkspaceResponse["studySets"][number];
-      };
-      if (!res.ok) {
-        throw new Error(json.error ?? "Failed to create study set");
-      }
+      }>(
+        "/api/study-sets",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: newSetTitle,
+            description: newSetDesc,
+            subjectTag: newSetTag,
+            courseId: newSetCourseId || null,
+          }),
+        },
+        "Failed to create study set"
+      );
       await queryClient.cancelQueries({ queryKey: ["workspace"] });
       if (json.studySet) {
-        queryClient.setQueryData<WorkspaceResponse>(["workspace", searchQuery], (prev) => {
+        queryClient.setQueryData<WorkspaceResponse>(["workspace", debouncedSearch], (prev) => {
           if (!prev) return prev;
           const exists = prev.studySets.some((s) => s.id === json.studySet!.id);
           return exists
@@ -142,23 +147,24 @@ export function DashboardClient({ userName }: { userName: string }) {
     setBusy(true);
     setErrMsg(null);
     try {
-      const res = await fetch("/api/courses", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: newCourseTitle,
-          code: newCourseCode,
-          term: newCourseTerm,
-        }),
-      });
-      const json = (await res.json()) as {
-        error?: string;
+      const json = await fetchJson<{
         course?: WorkspaceResponse["courses"][number];
-      };
-      if (!res.ok) throw new Error(json.error ?? "Failed to create course");
+      }>(
+        "/api/courses",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: newCourseTitle,
+            code: newCourseCode,
+            term: newCourseTerm,
+          }),
+        },
+        "Failed to create course"
+      );
       await queryClient.cancelQueries({ queryKey: ["workspace"] });
       if (json.course) {
-        queryClient.setQueryData<WorkspaceResponse>(["workspace", searchQuery], (prev) => {
+        queryClient.setQueryData<WorkspaceResponse>(["workspace", debouncedSearch], (prev) => {
           if (!prev) return prev;
           const exists = prev.courses.some((c) => c.id === json.course!.id);
           return exists ? prev : { ...prev, courses: [json.course!, ...prev.courses] };
@@ -176,32 +182,61 @@ export function DashboardClient({ userName }: { userName: string }) {
     }
   };
 
+  const runWorkspaceMutation = async (url: string, init: RequestInit, fallbackErr: string) => {
+    setErrMsg(null);
+    try {
+      const res = await fetch(url, init);
+      await parseJsonResponse(res, fallbackErr);
+      await refresh();
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : fallbackErr);
+    }
+  };
+
   const toggleFavorite = async (id: string, current: boolean) => {
-    await fetch(`/api/study-sets/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ isFavorite: !current }),
-    });
-    await refresh();
+    await runWorkspaceMutation(
+      `/api/study-sets/${id}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isFavorite: !current }),
+      },
+      "Failed updating favorite"
+    );
   };
 
   const moveSetToTrash = async (id: string) => {
-    await fetch(`/api/study-sets/${id}`, { method: "DELETE" });
-    await refresh();
+    await runWorkspaceMutation(
+      `/api/study-sets/${id}`,
+      { method: "DELETE" },
+      "Failed moving study set to trash"
+    );
   };
 
   const restoreSet = async (id: string) => {
-    await fetch(`/api/study-sets/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ restore: true }),
-    });
-    await refresh();
+    await runWorkspaceMutation(
+      `/api/study-sets/${id}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ restore: true }),
+      },
+      "Failed restoring study set"
+    );
   };
 
   const permanentlyDeleteSet = async (id: string) => {
-    await fetch(`/api/study-sets/${id}?permanent=true`, { method: "DELETE" });
-    await refresh();
+    if (
+      typeof window !== "undefined" &&
+      !window.confirm("Permanently delete this study set and all indexed sources? This cannot be undone.")
+    ) {
+      return;
+    }
+    await runWorkspaceMutation(
+      `/api/study-sets/${id}?permanent=true`,
+      { method: "DELETE" },
+      "Failed deleting study set"
+    );
   };
 
   const visibleSets =

@@ -15,7 +15,9 @@ export async function parseJsonResponse<T>(
       if (!res.ok) {
         const preview = raw.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 140);
         throw new Error(
-          preview ? `${fallbackError} (HTTP ${res.status}): ${preview}` : `${fallbackError} (HTTP ${res.status})`
+          preview
+            ? `${fallbackError} (HTTP ${res.status}): ${preview}`
+            : `${fallbackError} (HTTP ${res.status})`
         );
       }
       throw new Error(`Invalid JSON response from server (HTTP ${res.status})`);
@@ -35,4 +37,16 @@ export async function parseJsonResponse<T>(
     throw new Error(`Empty response body from server (HTTP ${res.status})`);
   }
   return parsed as T;
+}
+
+/**
+ * Fetches JSON safely with structured error extraction and non-JSON protection.
+ */
+export async function fetchJson<T>(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+  fallbackError = "Request failed"
+): Promise<T> {
+  const res = await fetch(input, init);
+  return parseJsonResponse<T>(res, fallbackError);
 }

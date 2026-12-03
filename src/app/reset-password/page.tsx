@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { LearnForgeLogo } from "@/components/ui/Logo";
+import { parseJsonResponse } from "@/lib/http/safe-json";
 
 export default function ResetPasswordPage() {
   const [step, setStep] = useState<"request" | "confirm">("request");
@@ -16,42 +17,41 @@ export default function ResetPasswordPage() {
     e.preventDefault();
     setError(null);
     setStatusMsg(null);
-    const res = await fetch("/api/auth/reset-password", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "request", email }),
-    });
-    const data = (await res.json()) as {
-      message?: string;
-      previewResetToken?: string;
-      error?: string;
-    };
-    if (!res.ok) {
-      setError(data.error ?? "Request failed");
-      return;
+    try {
+      const res = await fetch("/api/auth/reset-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "request", email }),
+      });
+      const data = await parseJsonResponse<{
+        message?: string;
+        previewResetToken?: string;
+      }>(res, "Request failed");
+      if (data.previewResetToken) {
+        setToken(data.previewResetToken);
+      }
+      setStatusMsg(data.message ?? "Reset token issued.");
+      setStep("confirm");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Request failed");
     }
-    if (data.previewResetToken) {
-      setToken(data.previewResetToken);
-    }
-    setStatusMsg(data.message ?? "Reset token issued.");
-    setStep("confirm");
   };
 
   const handleConfirm = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setStatusMsg(null);
-    const res = await fetch("/api/auth/reset-password", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "confirm", token, newPassword }),
-    });
-    const data = (await res.json()) as { message?: string; error?: string };
-    if (!res.ok) {
-      setError(data.error ?? "Reset failed");
-      return;
+    try {
+      const res = await fetch("/api/auth/reset-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "confirm", token, newPassword }),
+      });
+      const data = await parseJsonResponse<{ message?: string }>(res, "Reset failed");
+      setStatusMsg(data.message ?? "Password updated successfully.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Reset failed");
     }
-    setStatusMsg(data.message ?? "Password updated successfully.");
   };
 
   return (

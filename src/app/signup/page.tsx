@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { LearnForgeLogo } from "@/components/ui/Logo";
+import { parseJsonResponse } from "@/lib/http/safe-json";
 
 export default function SignupPage() {
   const router = useRouter();
@@ -23,14 +24,10 @@ export default function SignupPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name, email, password }),
       });
-      const data = (await res.json()) as { error?: string };
-      if (!res.ok) {
-        setError(data.error ?? "Unable to register");
-        return;
-      }
+      await parseJsonResponse<{ user?: unknown }>(res, "Unable to register");
       router.push("/dashboard");
-    } catch {
-      setError("Network error during registration");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Network error during registration");
     } finally {
       setSubmitting(false);
     }

@@ -12,6 +12,7 @@ import {
   XCircle,
 } from "lucide-react";
 import type { CitationRef } from "@/db/schema";
+import { fetchJson, parseJsonResponse } from "@/lib/http/safe-json";
 
 interface QuestionRow {
   id: string;
@@ -89,20 +90,12 @@ export function QuizzesClient() {
 
   const { data: ws } = useQuery<{ studySets: Array<{ id: string; title: string }> }>({
     queryKey: ["workspace-sets-quizzes"],
-    queryFn: async () => {
-      const res = await fetch("/api/workspace");
-      if (!res.ok) throw new Error("Failed workspace load");
-      return res.json();
-    },
+    queryFn: () => fetchJson("/api/workspace", undefined, "Failed workspace load"),
   });
 
   const { data, isLoading } = useQuery<QuizzesResponse>({
     queryKey: ["quizzes-studio"],
-    queryFn: async () => {
-      const res = await fetch("/api/quizzes");
-      if (!res.ok) throw new Error("Failed loading quizzes");
-      return res.json();
-    },
+    queryFn: () => fetchJson("/api/quizzes", undefined, "Failed loading quizzes"),
   });
 
   const effectiveStudySetId = studySetId || ws?.studySets[0]?.id || "";
@@ -159,8 +152,7 @@ export function QuizzesClient() {
           count,
         }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Quiz generation failed");
+      const json = await parseJsonResponse<{ quiz: { id: string } }>(res, "Quiz generation failed");
       setQuizTitle("");
       setAnswers({});
       setFlaggedIds([]);
@@ -193,8 +185,7 @@ export function QuizzesClient() {
           durationSec: elapsed,
         }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Submission failed");
+      const json = await parseJsonResponse<AttemptSubmitResponse>(res, "Submission failed");
       setSubmissionResult(json);
       await qc.invalidateQueries({ queryKey: ["quizzes-studio"] });
     } catch (err) {
@@ -208,16 +199,22 @@ export function QuizzesClient() {
     questionId: string,
     verificationStatus: "ai_generated" | "pending_review" | "expert_verified"
   ) => {
-    await fetch("/api/quizzes", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "moderate_question",
-        questionId,
-        verificationStatus,
-      }),
-    });
-    await qc.invalidateQueries({ queryKey: ["quizzes-studio"] });
+    setErrorMsg(null);
+    try {
+      const res = await fetch("/api/quizzes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "moderate_question",
+          questionId,
+          verificationStatus,
+        }),
+      });
+      await parseJsonResponse(res, "Failed updating verification status");
+      await qc.invalidateQueries({ queryKey: ["quizzes-studio"] });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Verification update failed");
+    }
   };
 
   return (

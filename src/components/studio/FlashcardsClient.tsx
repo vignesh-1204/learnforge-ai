@@ -24,6 +24,7 @@ import {
   saveOfflineCards,
   syncOfflineReviewQueue,
 } from "@/lib/offline/indexeddb";
+import { fetchJson, parseJsonResponse } from "@/lib/http/safe-json";
 
 interface PreviewOutcome {
   rating: 1 | 2 | 3 | 4;
@@ -105,20 +106,14 @@ export function FlashcardsClient() {
 
   const { data: ws } = useQuery<{ studySets: Array<{ id: string; title: string }> }>({
     queryKey: ["workspace-for-cards"],
-    queryFn: async () => {
-      const res = await fetch("/api/workspace");
-      if (!res.ok) throw new Error("Failed workspace load");
-      return res.json();
-    },
+    queryFn: () => fetchJson("/api/workspace", undefined, "Failed workspace load"),
   });
 
   const { data, isLoading } = useQuery<FlashcardsApiResponse>({
     queryKey: ["flashcards-studio", selectedDeckId],
-    queryFn: async () => {
+    queryFn: () => {
       const q = selectedDeckId ? `?deckId=${encodeURIComponent(selectedDeckId)}` : "";
-      const res = await fetch(`/api/flashcards${q}`);
-      if (!res.ok) throw new Error("Failed fetching flashcards");
-      return res.json();
+      return fetchJson(`/api/flashcards${q}`, undefined, "Failed fetching flashcards");
     },
   });
 
@@ -248,20 +243,25 @@ export function FlashcardsClient() {
   const handleCreateDeck = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newDeckTitle.trim()) return;
-    const res = await fetch("/api/flashcards", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "create_deck",
-        title: newDeckTitle.trim(),
-        studySetId: newDeckSetId || null,
-      }),
-    });
-    const json = await res.json();
-    if (res.ok && json.deck) {
-      setNewDeckTitle("");
-      setSelectedDeckId(json.deck.id);
-      await qc.invalidateQueries({ queryKey: ["flashcards-studio"] });
+    setErrorBanner(null);
+    try {
+      const res = await fetch("/api/flashcards", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "create_deck",
+          title: newDeckTitle.trim(),
+          studySetId: newDeckSetId || null,
+        }),
+      });
+      const json = await parseJsonResponse<{ deck?: { id: string } }>(res, "Failed creating deck");
+      if (json.deck) {
+        setNewDeckTitle("");
+        setSelectedDeckId(json.deck.id);
+        await qc.invalidateQueries({ queryKey: ["flashcards-studio"] });
+      }
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "Failed creating deck");
     }
   };
 
@@ -272,31 +272,35 @@ export function FlashcardsClient() {
       setErrorBanner("Create or select a deck first.");
       return;
     }
-    const res = await fetch("/api/flashcards", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "create_card",
-        deckId,
-        cardType,
-        front: cardFront.trim(),
-        back: cardBack.trim(),
-        clozeText: cardType === "cloze" ? clozeText.trim() || cardFront.trim() : null,
-        occlusionJson:
-          cardType === "image_occlusion"
-            ? {
-                imageUrl: occImageUrl.trim() || "/icon.svg",
-                masks: [{ id: "m1", x: 18, y: 20, w: 64, h: 32, label: occLabel || "Hidden Term" }],
-              }
-            : null,
-      }),
-    });
-    if (res.ok) {
+    setErrorBanner(null);
+    try {
+      const res = await fetch("/api/flashcards", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "create_card",
+          deckId,
+          cardType,
+          front: cardFront.trim(),
+          back: cardBack.trim(),
+          clozeText: cardType === "cloze" ? clozeText.trim() || cardFront.trim() : null,
+          occlusionJson:
+            cardType === "image_occlusion"
+              ? {
+                  imageUrl: occImageUrl.trim() || "/icon.svg",
+                  masks: [{ id: "m1", x: 18, y: 20, w: 64, h: 32, label: occLabel || "Hidden Term" }],
+                }
+              : null,
+        }),
+      });
+      await parseJsonResponse(res, "Failed adding flashcard");
       setCardFront("");
       setCardBack("");
       setClozeText("");
       await qc.invalidateQueries({ queryKey: ["flashcards-studio"] });
       setStatusBanner("Added flashcard to deck.");
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "Failed adding flashcard");
     }
   };
 
@@ -308,6 +312,7 @@ export function FlashcardsClient() {
       return;
     }
     setGenerating(true);
+    setErrorBanner(null);
     try {
       const res = await fetch("/api/flashcards", {
         method: "POST",
@@ -320,10 +325,11 @@ export function FlashcardsClient() {
           includeCloze: true,
         }),
       });
-      if (res.ok) {
-        await qc.invalidateQueries({ queryKey: ["flashcards-studio"] });
-        setStatusBanner("Generated source-grounded flashcards.");
-      }
+      await parseJsonResponse(res, "Failed generating flashcards");
+      await qc.invalidateQueries({ queryKey: ["flashcards-studio"] });
+      setStatusBanner("Generated source-grounded flashcards.");
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "Failed generating flashcards");
     } finally {
       setGenerating(false);
     }
@@ -333,6 +339,7 @@ export function FlashcardsClient() {
     e.preventDefault();
     if (!tutorQ.trim() || !activeCard) return;
     setTutorBusy(true);
+    setErrorBanner(null);
     try {
       const csRes = await fetch("/api/tutor", {
         method: "POST",
@@ -344,7 +351,10 @@ export function FlashcardsClient() {
           mode: "direct",
         }),
       });
-      const csJson = await csRes.json();
+      const csJson = await parseJsonResponse<{ session: { id: string } }>(
+        csRes,
+        "Failed opening card tutor"
+      );
       const msgRes = await fetch("/api/tutor", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -355,10 +365,13 @@ export function FlashcardsClient() {
           mode: "direct",
         }),
       });
-      const msgJson = await msgRes.json();
-      if (msgRes.ok) {
-        setTutorReply(msgJson.assistantMessage?.content ?? "Reviewed.");
-      }
+      const msgJson = await parseJsonResponse<{ assistantMessage?: { content?: string } }>(
+        msgRes,
+        "Failed querying card tutor"
+      );
+      setTutorReply(msgJson.assistantMessage?.content ?? "Reviewed.");
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "Card tutor request failed");
     } finally {
       setTutorBusy(false);
     }

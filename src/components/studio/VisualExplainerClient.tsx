@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Loader2, Pause, Play, PlaySquare, Sparkles } from "lucide-react";
+import { fetchJson, parseJsonResponse } from "@/lib/http/safe-json";
 
 interface ExplainerScene {
   id: string;
@@ -46,20 +47,12 @@ export function VisualExplainerClient() {
 
   const { data: ws } = useQuery<{ studySets: Array<{ id: string; title: string }> }>({
     queryKey: ["workspace-explainer"],
-    queryFn: async () => {
-      const res = await fetch("/api/workspace");
-      if (!res.ok) throw new Error("Failed workspace load");
-      return res.json();
-    },
+    queryFn: () => fetchJson("/api/workspace", undefined, "Failed workspace load"),
   });
 
   const { data } = useQuery<{ explainers: VisualExplainerRow[] }>({
     queryKey: ["visual-explainers"],
-    queryFn: async () => {
-      const res = await fetch("/api/explainer");
-      if (!res.ok) throw new Error("Failed loading explainers");
-      return res.json();
-    },
+    queryFn: () => fetchJson("/api/explainer", undefined, "Failed loading explainers"),
   });
 
   const effectiveStudySetId = studySetId || ws?.studySets[0]?.id || "";
@@ -164,8 +157,10 @@ export function VisualExplainerClient() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ studySetId: effectiveStudySetId, topic: topic.trim() }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Failed generating explainer");
+      const json = await parseJsonResponse<{ explainer: { id: string } }>(
+        res,
+        "Failed generating explainer"
+      );
       setActiveId(json.explainer.id);
       setSceneIdx(0);
       setTopic("");

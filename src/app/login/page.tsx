@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { LearnForgeLogo } from "@/components/ui/Logo";
+import { parseJsonResponse } from "@/lib/http/safe-json";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -22,14 +23,10 @@ export default function LoginPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
       });
-      const data = (await res.json()) as { error?: string };
-      if (!res.ok) {
-        setError(data.error ?? "Unable to sign in");
-        return;
-      }
+      await parseJsonResponse<{ user?: unknown }>(res, "Unable to sign in");
       router.push("/dashboard");
-    } catch {
-      setError("Network error while signing in");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Network error while signing in");
     } finally {
       setSubmitting(false);
     }

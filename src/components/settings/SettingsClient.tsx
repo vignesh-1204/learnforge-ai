@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound, Link2, Loader2, Palette, Save, ShieldCheck, Trash2 } from "lucide-react";
 import { useTheme } from "@/components/providers";
+import { fetchJson, parseJsonResponse } from "@/lib/http/safe-json";
 
 interface SettingsPayload {
   settings: {
@@ -66,20 +67,12 @@ export function SettingsClient() {
 
   const { data } = useQuery<SettingsPayload>({
     queryKey: ["user-settings"],
-    queryFn: async () => {
-      const res = await fetch("/api/settings");
-      if (!res.ok) throw new Error("Failed loading settings");
-      return res.json();
-    },
+    queryFn: () => fetchJson("/api/settings", undefined, "Failed loading settings"),
   });
 
   const { data: lms } = useQuery<LmsPayload>({
     queryKey: ["lms-status"],
-    queryFn: async () => {
-      const res = await fetch("/api/lms");
-      if (!res.ok) throw new Error("Failed LMS load");
-      return res.json();
-    },
+    queryFn: () => fetchJson("/api/lms", undefined, "Failed LMS load"),
   });
 
   const s = data?.settings;
@@ -115,8 +108,7 @@ export function SettingsClient() {
           },
         }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Settings update failed");
+      await parseJsonResponse(res, "Settings update failed");
       setTheme(effTheme);
       setOpenaiKey("");
       setGeminiKey("");
@@ -131,28 +123,36 @@ export function SettingsClient() {
   };
 
   const handleClearKey = async (provider: "openai" | "gemini" | "anthropic") => {
-    await fetch("/api/settings", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ clearProviders: [provider] }),
-    });
-    await qc.invalidateQueries({ queryKey: ["user-settings"] });
-    setNotice(`Cleared stored BYOK key for ${provider}.`);
+    setErrorMsg(null);
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ clearProviders: [provider] }),
+      });
+      await parseJsonResponse(res, `Failed clearing ${provider} key`);
+      await qc.invalidateQueries({ queryKey: ["user-settings"] });
+      setNotice(`Cleared stored BYOK key for ${provider}.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed clearing BYOK key");
+    }
   };
 
   const handleTestCanvas = async (e: React.FormEvent) => {
     e.preventDefault();
     setCanvasStatus(null);
-    const res = await fetch("/api/lms", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ baseUrl: canvasUrl, apiToken: canvasToken }),
-    });
-    const json = await res.json();
-    if (res.ok) {
+    try {
+      const res = await fetch("/api/lms", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ baseUrl: canvasUrl, apiToken: canvasToken }),
+      });
+      const json = await parseJsonResponse<{ courses?: unknown[] }>(res, "Canvas check failed");
       setCanvasStatus(`Connected cleanly! Discovered ${json.courses?.length ?? 0} Canvas course(s).`);
-    } else {
-      setCanvasStatus(`Status: ${json.error} (live tenant unverified)`);
+    } catch (err) {
+      setCanvasStatus(
+        `Status: ${err instanceof Error ? err.message : "Connection failed"} (live tenant unverified)`
+      );
     }
   };
 

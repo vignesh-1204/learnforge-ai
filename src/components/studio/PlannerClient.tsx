@@ -13,6 +13,7 @@ import {
   Target,
   Trophy,
 } from "lucide-react";
+import { fetchJson, parseJsonResponse } from "@/lib/http/safe-json";
 
 interface PlannerResponse {
   plans: Array<{
@@ -63,29 +64,23 @@ export function PlannerClient() {
   const [dailyMinutes, setDailyMinutes] = useState(45);
   const [topicsInput, setTopicsInput] = useState("Core Concepts, Problem Sets, Mock Exam Review");
   const [creating, setCreating] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const { data: ws } = useQuery<{ studySets: Array<{ id: string; title: string }> }>({
     queryKey: ["workspace-planner"],
-    queryFn: async () => {
-      const res = await fetch("/api/workspace");
-      if (!res.ok) throw new Error("Failed workspace load");
-      return res.json();
-    },
+    queryFn: () => fetchJson("/api/workspace", undefined, "Failed workspace load"),
   });
 
   const { data, isLoading } = useQuery<PlannerResponse>({
     queryKey: ["planner-data"],
-    queryFn: async () => {
-      const res = await fetch("/api/planner");
-      if (!res.ok) throw new Error("Failed planner load");
-      return res.json();
-    },
+    queryFn: () => fetchJson("/api/planner", undefined, "Failed planner load"),
   });
 
   const handleCreatePlan = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
     setCreating(true);
+    setErrorMsg(null);
     try {
       const topics = topicsInput
         .split(",")
@@ -103,12 +98,28 @@ export function PlannerClient() {
           topics,
         }),
       });
-      if (res.ok) {
-        setTitle("");
-        await qc.invalidateQueries({ queryKey: ["planner-data"] });
-      }
+      await parseJsonResponse(res, "Failed creating study plan");
+      setTitle("");
+      await qc.invalidateQueries({ queryKey: ["planner-data"] });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed creating study plan");
     } finally {
       setCreating(false);
+    }
+  };
+
+  const runPlannerMutation = async (payload: Record<string, unknown>, fallbackErr: string) => {
+    setErrorMsg(null);
+    try {
+      const res = await fetch("/api/planner", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      await parseJsonResponse(res, fallbackErr);
+      await qc.invalidateQueries({ queryKey: ["planner-data"] });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : fallbackErr);
     }
   };
 
@@ -134,6 +145,12 @@ export function PlannerClient() {
           </span>
         </div>
       </header>
+
+      {errorMsg && (
+        <div role="alert" className="rounded-xl bg-[var(--rose-soft)] p-3 text-xs text-[var(--rose)]">
+          {errorMsg}
+        </div>
+      )}
 
       {/* Transparent Exam Readiness Indicator */}
       {data?.readiness && (
@@ -277,17 +294,15 @@ export function PlannerClient() {
                       onClick={async () => {
                         const start = new Date(new Date(ev.startAt).getTime() + 86_400_000);
                         const end = new Date(new Date(ev.endAt).getTime() + 86_400_000);
-                        await fetch("/api/planner", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({
+                        await runPlannerMutation(
+                          {
                             action: "reschedule_event",
                             eventId: ev.id,
                             startAt: start.toISOString(),
                             endAt: end.toISOString(),
-                          }),
-                        });
-                        await qc.invalidateQueries({ queryKey: ["planner-data"] });
+                          },
+                          "Failed rescheduling block"
+                        );
                       }}
                       className="rounded-lg border border-[var(--border-subtle)] px-2.5 py-1 font-semibold"
                     >
@@ -296,12 +311,10 @@ export function PlannerClient() {
                     <button
                       type="button"
                       onClick={async () => {
-                        await fetch("/api/planner", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ action: "toggle_event_complete", eventId: ev.id }),
-                        });
-                        await qc.invalidateQueries({ queryKey: ["planner-data"] });
+                        await runPlannerMutation(
+                          { action: "toggle_event_complete", eventId: ev.id },
+                          "Failed updating study block"
+                        );
                       }}
                       className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-semibold ${
                         ev.completed
@@ -337,16 +350,14 @@ export function PlannerClient() {
                         type="checkbox"
                         checked={item.completed}
                         onChange={async () => {
-                          await fetch("/api/planner", {
-                            method: "POST",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({
+                          await runPlannerMutation(
+                            {
                               action: "toggle_syllabus_item",
                               planId: plan.id,
                               itemId: item.id,
-                            }),
-                          });
-                          await qc.invalidateQueries({ queryKey: ["planner-data"] });
+                            },
+                            "Failed updating syllabus item"
+                          );
                         }}
                       />
                       <span className={item.completed ? "line-through text-[var(--text-muted)]" : ""}>

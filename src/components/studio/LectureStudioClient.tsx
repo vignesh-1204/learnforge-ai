@@ -13,6 +13,7 @@ import {
   Send,
   Square,
 } from "lucide-react";
+import { fetchJson, parseJsonResponse } from "@/lib/http/safe-json";
 
 interface StudySetOption {
   id: string;
@@ -28,11 +29,7 @@ interface TranscriptSegment {
 export function LectureStudioClient() {
   const { data: ws } = useQuery<{ studySets: StudySetOption[] }>({
     queryKey: ["workspace-sets-lecture"],
-    queryFn: async () => {
-      const res = await fetch("/api/workspace");
-      if (!res.ok) throw new Error("Failed workspace");
-      return res.json();
-    },
+    queryFn: () => fetchJson("/api/workspace", undefined, "Failed workspace load"),
   });
 
   const [studySetId, setStudySetId] = useState("");
@@ -70,19 +67,24 @@ export function LectureStudioClient() {
 
   const structureTextChunk = async (text: string, sec: number) => {
     if (!text.trim()) return;
-    const res = await fetch("/api/lectures", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "structure_live_chunk",
-        text: text.trim(),
-        elapsedSec: sec,
-      }),
-    });
-    const json = await res.json();
-    if (res.ok) {
+    try {
+      const res = await fetch("/api/lectures", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "structure_live_chunk",
+          text: text.trim(),
+          elapsedSec: sec,
+        }),
+      });
+      const json = await parseJsonResponse<{ bullets?: string[]; keyTerms?: string[] }>(
+        res,
+        "Failed structuring lecture segment"
+      );
       setLiveBullets((prev) => [...prev, ...(json.bullets ?? [])]);
       setKeyTerms((prev) => Array.from(new Set([...prev, ...(json.keyTerms ?? [])])));
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed structuring lecture segment");
     }
   };
 
@@ -115,12 +117,19 @@ export function LectureStudioClient() {
         recorderRef.current = mr;
         mr.ondataavailable = async (evt) => {
           if (evt.data.size > 0) {
-            const fd = new FormData();
-            fd.append("audio", evt.data, "chunk.webm");
-            const res = await fetch("/api/lectures", { method: "POST", body: fd });
-            const json = await res.json();
-            if (json.transcript) {
-              await appendSegment(json.transcript);
+            try {
+              const fd = new FormData();
+              fd.append("audio", evt.data, "chunk.webm");
+              const res = await fetch("/api/lectures", { method: "POST", body: fd });
+              const json = await parseJsonResponse<{ transcript?: string }>(
+                res,
+                "Audio chunk transcription failed"
+              );
+              if (json.transcript) {
+                await appendSegment(json.transcript);
+              }
+            } catch (err) {
+              setErrorMsg(err instanceof Error ? err.message : "Audio transcription failed");
             }
           }
         };
@@ -151,18 +160,23 @@ export function LectureStudioClient() {
   const handleMidLectureQa = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!qaPrompt.trim()) return;
-    const ctx = segments.map((s) => `[${s.startSec}s] ${s.text}`).join("\n");
-    const res = await fetch("/api/lectures", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "mid_lecture_qa",
-        question: qaPrompt.trim(),
-        transcriptContext: ctx || manualLine || "No lecture transcript captured yet.",
-      }),
-    });
-    const json = await res.json();
-    if (res.ok) setQaReply(json.answer);
+    setErrorMsg(null);
+    try {
+      const ctx = segments.map((s) => `[${s.startSec}s] ${s.text}`).join("\n");
+      const res = await fetch("/api/lectures", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "mid_lecture_qa",
+          question: qaPrompt.trim(),
+          transcriptContext: ctx || manualLine || "No lecture transcript captured yet.",
+        }),
+      });
+      const json = await parseJsonResponse<{ answer: string }>(res, "Mid-lecture Q&A failed");
+      setQaReply(json.answer);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Mid-lecture Q&A failed");
+    }
   };
 
   const handleFinalize = async () => {
@@ -187,8 +201,10 @@ export function LectureStudioClient() {
           segments,
         }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Failed finalizing lecture");
+      const json = await parseJsonResponse<{ noteId: string; deckId: string; quizId: string }>(
+        res,
+        "Failed finalizing lecture"
+      );
       setFinalizedResult({
         noteId: json.noteId,
         deckId: json.deckId,

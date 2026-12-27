@@ -1,0 +1,24 @@
+name: Publish LearnForge AI v1.0.0
+on:
+  push:
+    branches: [release/publish-v1.0.0]
+permissions: {}
+jobs:
+  publish:
+    if: github.repository == 'vignesh-1204/learnforge-ai' && github.event.created
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Publish MIT-licensed LearnForge AI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: vignesh-1204/learnforge-ai
+        run: |
+          gh release create v1.0.0 --target 54e795dd791af4ae794b4c36d6b0b648e0bd8a4f \
+            --title 'LearnForge AI v1.0.0' \
+            --notes 'Try the [half-adder lesson](https://learnforge-ai-chi.vercel.app/demo.html) without an account or an API key. Check your answer against a truth table and review a flashcard.
+
+          Follow the [local setup guide](https://github.com/vignesh-1204/learnforge-ai/blob/v1.0.0/README.md) to run the full study workspace. The hosted workspace uses temporary storage. Use sample data there.
+
+          This release includes the MIT licence, cross-platform browser test configuration and a [student feedback form](https://github.com/vignesh-1204/learnforge-ai/issues/new?template=feedback.yml).'

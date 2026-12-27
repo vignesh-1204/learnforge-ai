@@ -113,6 +113,12 @@ export default async function LandingPage() {
                 >
                   Sign in to existing account
                 </Link>
+                <a
+                  href="/demo.html"
+                  className="inline-flex min-h-11 items-center text-sm font-semibold text-[var(--accent)] underline underline-offset-4"
+                >
+                  Try a sample lesson without signing in
+                </a>
               </div>
             </div>
 

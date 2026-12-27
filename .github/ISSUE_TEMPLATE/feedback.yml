@@ -1,0 +1,33 @@
+name: Student feedback or bug report
+description: Tell us what helped or where you got stuck.
+body:
+  - type: markdown
+    attributes:
+      value: "This form is public. Use sample data. Leave out names, private documents, passwords, API keys and security details."
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where did you try LearnForge?
+      options:
+        - Sample lesson
+        - Hosted workspace
+        - Local installation
+        - Setup or documentation
+    validations:
+      required: true
+  - type: textarea
+    id: experience
+    attributes:
+      label: What did you try and what happened?
+      description: Include steps to repeat a problem, or one specific thing that helped you learn.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What would have helped?
+  - type: input
+    id: browser
+    attributes:
+      label: Device type and browser
+      placeholder: Android phone, Chrome

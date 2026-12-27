@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Half adder · LearnForge AI</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f5f6fc;color:#182042;font:16px/1.55 system-ui,sans-serif}
+main,header,footer{width:min(1040px,92%);margin:auto}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header,footer{padding:20px 0;font-size:.93rem}
+header{border-bottom:1px solid #dce0ef}
+a{color:#4338ca;text-underline-offset:4px}
+strong{font-weight:700}
+h1,h2,p{margin:0}
+h1{font-size:clamp(2rem,5vw,3.45rem);line-height:1.12;letter-spacing:-.045em;margin:10px 0 14px}
+h2,legend{font-size:1.25rem;line-height:1.25;letter-spacing:-.02em;font-weight:700;padding:0}
+p{color:#465171}
+.intro{margin:34px 0 26px}
+small{font:700 .76rem/1.5 ui-monospace,monospace;color:#5145c8;letter-spacing:.095em;text-transform:uppercase}
+.grid{display:grid;grid-template-columns:1.14fr 1fr;gap:20px}
+article,section{background:white;border:1px solid #dee1ef;border-radius:20px;padding:clamp(18px,3vw,30px)}
+article{background:#1c2450;color:white;border:none}
+article small{color:#bdbaff}
+article p{color:#d9defa}
+h2{margin:8px 0 16px}
+table{width:100%;border-spacing:0;text-align:center;margin:18px 0 12px;font-variant-numeric:tabular-nums}
+td,th{padding:8px 3px;border-bottom:1px solid #3f4670}
+th{font-size:.875rem;color:#d9defa}
+td:nth-child(n+3){color:#9af5d6;font-weight:700}
+summary{cursor:pointer;color:#b8f6e4;font-weight:600;padding:9px 0}
+fieldset{margin:12px 0 0;border:0;padding:0;min-width:0}
+legend{margin:0 0 8px}
+label{border:1px solid #d9dff1;display:flex;align-items:center;gap:10px;margin-top:9px;border-radius:12px;padding:12px;cursor:pointer}
+label:hover,label:has(:checked){background:#f1f0ff;border-color:#6355d9}
+label:focus-within,summary:focus-visible,a:focus-visible,button:focus-visible{outline:3px solid #8678f0;outline-offset:3px}
+input{width:18px;height:18px;accent-color:#4b3dc7}
+.hint{margin-top:18px;font-size:.96rem;min-height:72px}
+.hint p{display:none}
+form:not(:has(:checked)) .initial,form:has(#a:checked) .a,form:has(#b:checked) .b,form:has(#c:checked) .c{display:block}
+.b{color:#04664f}
+button{font:inherit;color:#4537be;border:0;padding:8px 0;font-weight:600;cursor:pointer;background:none}
+footer{color:#535d7c}
+@media(max-width:760px){.grid{grid-template-columns:1fr}.intro{margin:24px 0}.hint{min-height:0}header,footer{padding:16px 0}}
+</style>
+</head>
+<body>
+<header><strong>LearnForge AI</strong><a href="https://github.com/vignesh-1204/learnforge-ai">View on GitHub ↗</a></header>
+<main>
+<div class="intro">
+<small>Digital electronics &nbsp; / &nbsp; Sample lesson</small>
+<h1>What happens when you add two bits?</h1>
+<p>Read the source, try the question and check your reasoning. This example uses a fixed lesson with no AI calls.</p>
+</div>
+<div class="grid">
+<article id="source">
+<small>01 &nbsp; / &nbsp; Source note</small>
+<h2>The half adder</h2>
+<p>A half adder adds two single bits, A and B. XOR gives the sum bit. AND gives the carry bit. Write the carry on the left and the sum on the right.</p>
+<table aria-label="Half adder truth table">
+<thead><tr><th scope="col">A</th><th scope="col">B</th><th scope="col">Sum</th><th scope="col">Carry</th></tr></thead>
+<tbody>
+<tr><td>0</td><td>0</td><td>0</td><td>0</td></tr>
+<tr><td>0</td><td>1</td><td>1</td><td>0</td></tr>
+<tr><td>1</td><td>0</td><td>1</td><td>0</td></tr>
+<tr><td>1</td><td>1</td><td>0</td><td>1</td></tr>
+</tbody></table>
+<details><summary>Flashcard · Why is it called “half”?</summary><p>It has no input for a carry from the previous column. A full adder includes that third input.</p></details>
+</article>
+<section>
+<small>02 &nbsp; / &nbsp; Quick check</small>
+<form autocomplete="off">
+<fieldset>
+<legend>Both inputs are 1. What does the half adder produce?</legend>
+<label><input id="a" type="radio" name="answer">Sum 1 &nbsp;·&nbsp; Carry 0</label>
+<label><input id="b" type="radio" name="answer">Sum 0 &nbsp;·&nbsp; Carry 1</label>
+<label><input id="c" type="radio" name="answer">Sum 1 &nbsp;·&nbsp; Carry 1</label>
+</fieldset>
+<div role="status" aria-live="polite" class="hint">
+<p class="initial">Choose an answer to see why it works or what to check.</p>
+<p class="a">Try again. XOR is 1 only when the inputs differ. Look at the last row.</p>
+<p class="b"><strong>Correct!</strong> In binary, 1 + 1 = 10₂. The 1 goes in the carry column and the 0 stays in the sum column.</p>
+<p class="c">You got the carry right. Both inputs match, so XOR gives 0. Try again.</p>
+</div>
+<div class="row"><a href="#source">Check source note ↑</a><button type="reset">Try again</button></div>
+</form>
+</section>
+</div>
+</main>
+<footer><span>No sign-in, uploads or saved answers.</span><a href="https://github.com/vignesh-1204/learnforge-ai/issues/new?template=feedback.yml">Share feedback ↗</a></footer>
+</body></html>
